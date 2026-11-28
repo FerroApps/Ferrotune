@@ -85,7 +85,7 @@ impl ApResolver {
     pub async fn try_apresolve(&self) -> Result<ApResolveData, Error> {
         let req = Request::builder()
             .method(Method::GET)
-            .uri("https://apresolve.spotify.com/v2/?type=accesspoint&type=dealer&type=spclient")
+            .uri("https://apresolve.spotify.com/?type=accesspoint&type=dealer&type=spclient")
             .body(Bytes::new())?;
 
         let body = self.session().http_client().request_body(req).await?;
