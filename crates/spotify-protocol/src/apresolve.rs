@@ -49,7 +49,7 @@ impl ApResolveData {
 
 /// The URL used to resolve access points.
 pub const APRESOLVE_URL: &str =
-    "https://apresolve.spotify.com/?type=accesspoint&type=dealer&type=spclient";
+    "https://apresolve.spotify.com/v2/?type=accesspoint&type=dealer&type=spclient";
 
 /// Parse a `"host:port"` string into a [`SocketAddress`].
 pub fn parse_ap_string(s: &str) -> Option<SocketAddress> {

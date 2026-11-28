@@ -39,7 +39,7 @@ pub type Transport = Framed<TcpStream, ApCodec>;
 // ---------------------------------------------------------------------------
 
 const AP_RESOLVE_URL: &str =
-    "https://apresolve.spotify.com/?type=accesspoint&type=dealer&type=spclient";
+    "https://apresolve.spotify.com/v2/?type=accesspoint&type=dealer&type=spclient";
 
 #[derive(Debug, Deserialize)]
 struct ApResolveResponse {
@@ -210,6 +210,11 @@ pub async fn authenticate(
         .mut_or_insert_default()
         .set_device_id(device_id.to_string());
     packet.set_version_string(version::USER_AGENT.to_string());
+
+    let mut client_info = spotify_proto::authentication::ClientInfo::new();
+    client_info.set_limited(false);
+    client_info.set_language("en".to_string());
+    packet.client_info = ::protobuf::MessageField::some(client_info);
 
     let cmd = PacketType::Login;
     let data = packet

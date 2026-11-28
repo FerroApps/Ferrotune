@@ -14,8 +14,8 @@ use super::codec::ApCodec;
 use crate::version;
 
 use spotify_proto::keyexchange::{
-    APResponseMessage, ClientHello, ClientResponsePlaintext, Cryptosuite, Platform, Product,
-    ProductFlags,
+    APResponseMessage, ClientHello, ClientResponsePlaintext, Cryptosuite, FeatureSet, Fingerprint,
+    Platform, Powscheme, Product, ProductFlags,
 };
 
 // ---------------------------------------------------------------------------
@@ -134,12 +134,14 @@ pub async fn handshake<T: AsyncRead + AsyncWrite + Unpin>(
     // man-in-the-middle attacks.
     verify_server_key(&remote_key, &remote_signature)?;
 
+    let pow_challenge = challenge.pow_challenge.clone();
+
     let shared_secret = local_keys.shared_secret(&remote_key);
     let (challenge_response, send_key, recv_key) = compute_keys(&shared_secret, &accumulator)?;
 
     let codec = ApCodec::new(&send_key, &recv_key);
 
-    send_client_response(&mut connection, challenge_response).await?;
+    send_client_response(&mut connection, challenge_response, &pow_challenge).await?;
 
     Ok(codec.framed(connection))
 }
@@ -254,6 +256,20 @@ async fn send_client_hello<T: AsyncWrite + Unpin>(
     packet.set_client_nonce(client_nonce);
     packet.set_padding(vec![0x1e]);
 
+    // Official client declares supported fingerprint and PoW schemes
+    packet
+        .fingerprints_supported
+        .push(Fingerprint::FINGERPRINT_GRAIN.into());
+    packet
+        .powschemes_supported
+        .push(Powscheme::POW_HASH_CASH.into());
+
+    // Official client sends feature_set
+    let mut feature_set = FeatureSet::new();
+    feature_set.set_autoupdate2(true);
+    feature_set.set_current_location(true);
+    packet.feature_set = ::protobuf::MessageField::some(feature_set);
+
     // Wire format: [0x00, 0x04] magic + 4-byte BE size + protobuf
     let mut buffer = vec![0, 4];
     let size: u32 = 2 + 4 + packet.compute_size() as u32;
@@ -273,6 +289,7 @@ async fn send_client_hello<T: AsyncWrite + Unpin>(
 async fn send_client_response<T: AsyncWrite + Unpin>(
     connection: &mut T,
     challenge: Vec<u8>,
+    pow_challenge: &::protobuf::MessageField<spotify_proto::keyexchange::PoWChallengeUnion>,
 ) -> io::Result<()> {
     let mut packet = ClientResponsePlaintext::new();
     packet
@@ -281,7 +298,22 @@ async fn send_client_response<T: AsyncWrite + Unpin>(
         .diffie_hellman
         .mut_or_insert_default()
         .set_hmac(challenge);
-    packet.pow_response.mut_or_insert_default();
+
+    // Solve PoW hash-cash challenge if the server sent one
+    if let Some(pow) = pow_challenge.as_ref()
+        && let Some(hc) = pow.hash_cash.as_ref()
+    {
+        let prefix = hc.prefix().to_vec();
+        let length = hc.length() as u32;
+        let suffix = solve_hashcash(&prefix, length);
+        let mut hc_response = spotify_proto::keyexchange::PoWHashCashResponse::new();
+        hc_response.set_hash_suffix(suffix);
+        packet.pow_response.mut_or_insert_default().hash_cash =
+            ::protobuf::MessageField::some(hc_response);
+    }
+    if packet.pow_response.is_none() {
+        packet.pow_response.mut_or_insert_default();
+    }
     packet.crypto_response.mut_or_insert_default();
 
     let mut buffer = Vec::new();
@@ -330,6 +362,37 @@ async fn read_into_accumulator<'b, T: AsyncRead + Unpin>(
 // ---------------------------------------------------------------------------
 // Key derivation: 5 rounds of HMAC-SHA1 → 100 bytes
 // ---------------------------------------------------------------------------
+
+fn solve_hashcash(prefix: &[u8], target_bits: u32) -> Vec<u8> {
+    let mut counter: u64 = 0;
+    loop {
+        let suffix = counter.to_be_bytes();
+        let mut hasher = Sha1::new();
+        hasher.update(prefix);
+        hasher.update(suffix);
+        let hash = hasher.finalize();
+
+        let full_bytes = (target_bits / 8) as usize;
+        let remaining_bits = target_bits % 8;
+        let mut ok = true;
+        for b in hash.iter().take(full_bytes) {
+            if *b != 0 {
+                ok = false;
+                break;
+            }
+        }
+        if ok && remaining_bits > 0 && full_bytes < hash.len() {
+            let mask = 0xFFu8 << (8 - remaining_bits);
+            if hash[full_bytes] & mask != 0 {
+                ok = false;
+            }
+        }
+        if ok {
+            return suffix.to_vec();
+        }
+        counter += 1;
+    }
+}
 
 type HmacSha1 = Hmac<Sha1>;
 

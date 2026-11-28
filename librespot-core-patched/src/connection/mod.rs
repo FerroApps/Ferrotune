@@ -100,7 +100,9 @@ pub async fn authenticate(
     credentials: Credentials,
     device_id: &str,
 ) -> Result<Credentials, Error> {
-    use crate::protocol::authentication::{APWelcome, ClientResponseEncrypted, CpuFamily, Os};
+    use crate::protocol::authentication::{
+        APWelcome, ClientInfo, ClientResponseEncrypted, CpuFamily, Os,
+    };
 
     let cpu_family = match std::env::consts::ARCH {
         "blackfin" => CpuFamily::CPU_BLACKFIN,
@@ -166,6 +168,11 @@ pub async fn authenticate(
         .mut_or_insert_default()
         .set_device_id(device_id.to_string());
     packet.set_version_string(version::FALLBACK_USER_AGENT.to_string());
+
+    let mut client_info = ClientInfo::new();
+    client_info.set_limited(false);
+    client_info.set_language("en".to_string());
+    packet.client_info = ::protobuf::MessageField::some(client_info);
 
     let cmd = PacketType::Login;
     let data = packet.write_to_bytes()?;

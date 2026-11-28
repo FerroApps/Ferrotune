@@ -16,7 +16,8 @@ use crate::{diffie_hellman::DhLocalKeys, version};
 
 use crate::protocol;
 use crate::protocol::keyexchange::{
-    APResponseMessage, ClientHello, ClientResponsePlaintext, Platform, ProductFlags,
+    APResponseMessage, ClientHello, ClientResponsePlaintext, Fingerprint, Platform, Powscheme,
+    ProductFlags,
 };
 
 const SERVER_KEY: [u8; 256] = [
@@ -93,12 +94,19 @@ pub async fn handshake<T: AsyncRead + AsyncWrite + Unpin>(
             )
         })?;
 
+    // Extract the PoW challenge if the server sent one
+    let pow_challenge = message
+        .challenge
+        .get_or_default()
+        .pow_challenge
+        .clone();
+
     // OK to proceed
     let shared_secret = local_keys.shared_secret(&remote_key);
     let (challenge, send_key, recv_key) = compute_keys(&shared_secret, &accumulator)?;
     let codec = ApCodec::new(&send_key, &recv_key);
 
-    client_response(&mut connection, challenge).await?;
+    client_response(&mut connection, challenge, &pow_challenge).await?;
 
     Ok(codec.framed(connection))
 }
@@ -188,6 +196,20 @@ where
     packet.set_client_nonce(client_nonce);
     packet.set_padding(vec![0x1e]);
 
+    // Official client declares supported fingerprint and PoW schemes
+    packet
+        .fingerprints_supported
+        .push(Fingerprint::FINGERPRINT_GRAIN.into());
+    packet
+        .powschemes_supported
+        .push(Powscheme::POW_HASH_CASH.into());
+
+    // Official client sends feature_set with autoupdate2 and current_location
+    let mut feature_set = protocol::keyexchange::FeatureSet::new();
+    feature_set.set_autoupdate2(true);
+    feature_set.set_current_location(true);
+    packet.feature_set = ::protobuf::MessageField::some(feature_set);
+
     let mut buffer = vec![0, 4];
     let size = 2 + 4 + packet.compute_size();
     <Vec<u8> as WriteBytesExt>::write_u32::<BigEndian>(&mut buffer, size.try_into().unwrap())?;
@@ -197,7 +219,11 @@ where
     Ok(buffer)
 }
 
-async fn client_response<T>(connection: &mut T, challenge: Vec<u8>) -> io::Result<()>
+async fn client_response<T>(
+    connection: &mut T,
+    challenge: Vec<u8>,
+    pow_challenge: &::protobuf::MessageField<protocol::keyexchange::PoWChallengeUnion>,
+) -> io::Result<()>
 where
     T: AsyncWrite + Unpin,
 {
@@ -209,7 +235,21 @@ where
         .mut_or_insert_default()
         .set_hmac(challenge);
 
-    packet.pow_response.mut_or_insert_default();
+    // Solve PoW hash-cash challenge if the server sent one
+    if let Some(pow) = pow_challenge.as_ref()
+        && let Some(hc) = pow.hash_cash.as_ref()
+    {
+        let prefix = hc.prefix().to_vec();
+        let length = hc.length() as u32;
+        let suffix = solve_hashcash(&prefix, length);
+        let mut hc_response = protocol::keyexchange::PoWHashCashResponse::new();
+        hc_response.set_hash_suffix(suffix);
+        packet.pow_response.mut_or_insert_default().hash_cash =
+            ::protobuf::MessageField::some(hc_response);
+    }
+    if packet.pow_response.is_none() {
+        packet.pow_response.mut_or_insert_default();
+    }
     packet.crypto_response.mut_or_insert_default();
 
     let mut buffer = vec![];
@@ -243,6 +283,37 @@ async fn read_into_accumulator<'b, T: AsyncRead + Unpin>(
 
     connection.read_exact(&mut acc[offset..]).await?;
     Ok(&mut acc[offset..])
+}
+
+fn solve_hashcash(prefix: &[u8], target_bits: u32) -> Vec<u8> {
+    let mut counter: u64 = 0;
+    loop {
+        let suffix = counter.to_be_bytes();
+        let mut hasher = Sha1::new();
+        hasher.update(prefix);
+        hasher.update(suffix);
+        let hash = hasher.finalize();
+
+        let full_bytes = (target_bits / 8) as usize;
+        let remaining_bits = target_bits % 8;
+        let mut ok = true;
+        for b in hash.iter().take(full_bytes) {
+            if *b != 0 {
+                ok = false;
+                break;
+            }
+        }
+        if ok && remaining_bits > 0 && full_bytes < hash.len() {
+            let mask = 0xFFu8 << (8 - remaining_bits);
+            if hash[full_bytes] & mask != 0 {
+                ok = false;
+            }
+        }
+        if ok {
+            return suffix.to_vec();
+        }
+        counter += 1;
+    }
 }
 
 fn compute_keys(shared_secret: &[u8], packets: &[u8]) -> io::Result<(Vec<u8>, Vec<u8>, Vec<u8>)> {
