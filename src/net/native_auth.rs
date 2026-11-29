@@ -25,16 +25,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as B64;
 use futures::future::BoxFuture;
 
 use super::client::{NonceState, SessionAuth};
 use super::client_token::{self, ClientToken};
 use super::dpop::{DPOP_KEYRING_KEY, DpopKey};
-use super::session::StoredCredentials;
 use super::tokens::{AccessToken, TokenSource};
-use crate::auth::secrets::{KEY_LIBRESPOT, Secret, SecretStore};
+use crate::auth::secrets::{Secret, SecretStore};
 use crate::error::{Error, Result};
 
 /// The client version string we announce — same as the official desktop
@@ -64,8 +61,6 @@ pub struct NativeAuth {
     device_id: String,
     /// HTTP client for client-token requests.
     http: reqwest::Client,
-    /// Secret store for persisting the DPoP-bound credential.
-    secrets: Arc<dyn SecretStore>,
     /// Set once after the first DPoP-bound credential is persisted, so
     /// the app knows a reconnect with the upgraded credential is worthwhile.
     credential_upgraded: AtomicBool,
@@ -116,7 +111,6 @@ impl NativeAuth {
             client_id,
             device_id,
             http,
-            secrets,
             credential_upgraded: AtomicBool::new(false),
         })
     }
@@ -148,25 +142,6 @@ impl NativeAuth {
     /// with the upgraded credential so the AP grants audio keys.
     pub fn credential_upgraded(&self) -> bool {
         self.credential_upgraded.load(Ordering::Relaxed)
-    }
-
-    /// Save a DPoP-bound stored credential from the login5 response.
-    fn persist_upgraded_credential(&self, username: &str, auth_data: &[u8]) {
-        let creds = StoredCredentials {
-            username: username.to_owned(),
-            auth_data: B64.encode(auth_data),
-        };
-        match serde_json::to_string(&creds) {
-            Ok(json) => {
-                if let Err(e) = self.secrets.set(KEY_LIBRESPOT, &Secret::new(json)) {
-                    tracing::warn!(error = %e, "could not persist DPoP-bound credential");
-                } else {
-                    tracing::info!("persisted DPoP-bound credential for next session");
-                    self.credential_upgraded.store(true, Ordering::Relaxed);
-                }
-            }
-            Err(e) => tracing::warn!(error = %e, "could not serialise credential"),
-        }
     }
 
     fn current(&self) -> Result<librespot_core::Session> {
@@ -222,15 +197,6 @@ impl TokenSource for NativeAuth {
                 .auth_token_and_credential(&auth_data, &username, client_token.as_deref())
                 .await
                 .map_err(|e| Error::auth(format!("could not get a session token: {e}")))?;
-
-            // The login5 v4 response with DPoP returns a stored credential
-            // that is bound to the DPoP key. Persisting it means the next
-            // AP session authenticates as an official desktop client, which
-            // unlocks audio-key access on accounts that deny librespot.
-            if !t.stored_credential.is_empty() && !self.credential_upgraded.load(Ordering::Relaxed)
-            {
-                self.persist_upgraded_credential(&username, &t.stored_credential);
-            }
 
             let left = if t.is_expired() {
                 Duration::from_secs(1)
