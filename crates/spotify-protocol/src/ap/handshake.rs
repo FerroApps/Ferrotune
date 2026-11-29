@@ -1,4 +1,4 @@
-use std::{env::consts::ARCH, io, sync::LazyLock};
+use std::{env::consts::ARCH, io, sync::LazyLock, time::Duration};
 
 use hmac::{Hmac, Mac};
 use num_bigint::BigUint;
@@ -9,6 +9,7 @@ use rand::RngCore;
 use sha1::{Digest, Sha1};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio_util::codec::{Decoder, Framed};
+use tracing::debug;
 
 use super::codec::ApCodec;
 use crate::version;
@@ -143,7 +144,43 @@ pub async fn handshake<T: AsyncRead + AsyncWrite + Unpin>(
 
     send_client_response(&mut connection, challenge_response, &pow_challenge).await?;
 
-    Ok(codec.framed(connection))
+    // After sending the client response the server is silent on success but
+    // replies with a plaintext error immediately on failure.  Peek briefly
+    // so we can surface a clear error instead of letting the Shannon codec
+    // choke on plaintext bytes ("bytes remaining on stream").
+    let mut peek = [0u8; 4];
+    match tokio::time::timeout(Duration::from_millis(300), connection.read_exact(&mut peek)).await
+    {
+        Ok(Ok(_)) => {
+            // Server sent data — the handshake was rejected.
+            let size = u32::from_be_bytes(peek) as usize;
+            if (4..=65536).contains(&size)
+                && let mut data = vec![0u8; size - 4]
+                && connection.read_exact(&mut data).await.is_ok()
+                && let Ok(err) =
+                    spotify_proto::keyexchange::APLoginFailed::parse_from_bytes(&data)
+            {
+                debug!(code = ?err.error_code(), "handshake rejected by AP");
+                return Err(io::Error::new(
+                    io::ErrorKind::ConnectionRefused,
+                    format!("handshake rejected: {:?}", err.error_code()),
+                ));
+            }
+            Err(io::Error::new(
+                io::ErrorKind::ConnectionRefused,
+                "handshake rejected by server (unknown error)",
+            ))
+        }
+        Ok(Err(e)) => {
+            debug!(error = %e, "connection lost after handshake response");
+            Err(io::Error::new(e.kind(), format!("handshake failed: {e}")))
+        }
+        Err(_) => {
+            // Timeout — no data from server, handshake succeeded.
+            debug!("handshake accepted, switching to Shannon codec");
+            Ok(codec.framed(connection))
+        }
+    }
 }
 
 /// Verify the server's RSA signature (PKCS#1 v1.5 / SHA-1) over the DH
@@ -324,6 +361,7 @@ async fn send_client_response<T: AsyncWrite + Unpin>(
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
     connection.write_all(&buffer).await?;
+    connection.flush().await?;
     Ok(())
 }
 

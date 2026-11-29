@@ -39,7 +39,7 @@ pub type Transport = Framed<TcpStream, ApCodec>;
 // ---------------------------------------------------------------------------
 
 const AP_RESOLVE_URL: &str =
-    "https://apresolve.spotify.com/v2/?type=accesspoint&type=dealer&type=spclient";
+    "https://apresolve.spotify.com/?type=accesspoint&type=dealer&type=spclient";
 
 #[derive(Debug, Deserialize)]
 struct ApResolveResponse {
