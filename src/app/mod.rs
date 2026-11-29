@@ -362,7 +362,8 @@ fn build_source(
         config.spclient_base.clone(),
         config.pathfinder_base.clone(),
         Some(store.clone()),
-        Some(auth.dpop_key()),
+        // Plain bearer tokens: login5 v3 tokens are not DPoP-bound.
+        None,
         auth.nonce_state(),
     ));
     let queries = crate::net::pathfinder::Queries::load(&config.pathfinder_overrides_path());

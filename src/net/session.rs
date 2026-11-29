@@ -563,9 +563,10 @@ impl TokenSource for LiveAuth {
             // Use spotify_protocol::Login5 for the token exchange instead
             // of librespot's session.login5(), decoupling token refresh
             // from the librespot AP channel.
+            let client_token = session.spclient().client_token().await.ok();
             let t = self
                 .login5
-                .auth_token(&auth_data, &username)
+                .auth_token(&auth_data, &username, client_token.as_deref())
                 .await
                 .map_err(|e| Error::auth(format!("could not get a session token: {e}")))?;
 

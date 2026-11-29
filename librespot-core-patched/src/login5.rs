@@ -4,8 +4,7 @@ use crate::spclient::CLIENT_TOKEN;
 use crate::token::Token;
 use crate::{Error, SessionConfig, util};
 use bytes::Bytes;
-use http::{HeaderName, HeaderValue, Method, Request, header::ACCEPT};
-use http_body_util::BodyExt;
+use http::{HeaderValue, Method, Request, header::ACCEPT};
 use librespot_protocol::login5::login_response::Response;
 use librespot_protocol::{
     client_info::ClientInfo,
@@ -17,19 +16,16 @@ use librespot_protocol::{
     },
 };
 use protobuf::well_known_types::duration::Duration as ProtoDuration;
-use protobuf::{Message, MessageField, UnknownValue};
+use protobuf::{Message, MessageField};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
-use uuid::Uuid;
 use thiserror::Error;
 use tokio::time::sleep;
 
 const MAX_LOGIN_TRIES: u8 = 3;
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(3);
 
-const LOGIN5_URL: &str = "https://login5.spotify.com/v4/login";
-const DPOP_HEADER: HeaderName = HeaderName::from_static("dpop");
-const DPOP_NONCE_HEADER: HeaderName = HeaderName::from_static("dpop-nonce");
+const LOGIN5_URL: &str = "https://login5.spotify.com/v3/login";
 
 component! {
     Login5Manager : Login5ManagerInner {
@@ -91,28 +87,14 @@ impl Login5Manager {
         let client_token = self.session().spclient().client_token().await?;
         let body = message.write_to_bytes()?;
 
-        let dpop_key = self.dpop_key()?;
-        let dpop_proof = dpop_key.create_proof("POST", LOGIN5_URL, None)?;
-        info!("DPoP: sending proof JWT with login5 request");
-
         let request = Request::builder()
             .method(&Method::POST)
             .uri(LOGIN5_URL)
             .header(ACCEPT, HeaderValue::from_static("application/x-protobuf"))
             .header(CLIENT_TOKEN, HeaderValue::from_str(&client_token)?)
-            .header(DPOP_HEADER, HeaderValue::from_str(&dpop_proof)?)
             .body(body.into())?;
 
-        let response = self.session().http_client().request(request).await?;
-
-        if let Some(nonce) = response.headers().get(&DPOP_NONCE_HEADER) {
-            if let Ok(nonce_str) = nonce.to_str() {
-                info!("DPoP: received nonce from server: {}", nonce_str);
-                dpop_key.set_nonce(nonce_str.to_string());
-            }
-        }
-
-        Ok(response.into_body().collect().await?.to_bytes())
+        self.session().http_client().request_body(request).await
     }
 
     async fn login5_request(&self, login: Login_method) -> Result<LoginOk, Error> {
@@ -131,15 +113,6 @@ impl Login5Manager {
             login_method: Some(login),
             ..Default::default()
         };
-        // Field 4 (flow_id): a UUID the official desktop client includes in
-        // every v4 LoginRequest. The proto schema we compile from is v3, so
-        // the field isn't declared — inject it as an unknown field.
-        let flow_id = Uuid::new_v4().to_string();
-        login_request
-            .special_fields
-            .mut_unknown_fields()
-            .add_value(4, UnknownValue::LengthDelimited(flow_id.into_bytes()));
-
         let mut response = self.request(&login_request).await?;
         let mut count = 0;
 

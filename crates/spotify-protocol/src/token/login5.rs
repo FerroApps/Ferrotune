@@ -12,11 +12,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use protobuf::{Message, MessageField, UnknownValue};
+use protobuf::{Message, MessageField};
+use sha1::{Digest, Sha1};
 use tokio::sync::Mutex;
-use uuid::Uuid;
 
-use super::client_token::solve_hash_cash;
 use super::dpop::DpopKey;
 use crate::error::{ProtocolError, Result};
 
@@ -24,10 +23,8 @@ use crate::error::{ProtocolError, Result};
 // Constants
 // ---------------------------------------------------------------------------
 
-/// The official desktop client hits v4; the proto schema we have is v3 but
-/// the wire format is compatible — the server just also accepts a `flow_id`
-/// (field 4) that the v3 schema doesn't declare.
-const LOGIN5_URL: &str = "https://login5.spotify.com/v4/login";
+/// v3 matches the LoginRequest schema we compile; v4 rejects it with BAD_REQUEST.
+const LOGIN5_URL: &str = "https://login5.spotify.com/v3/login";
 
 const MAX_RETRIES: u8 = 3;
 const RETRY_DELAY: Duration = Duration::from_secs(3);
@@ -137,8 +134,10 @@ impl Login5 {
         &self,
         stored_credential: &[u8],
         username: &str,
+        client_token: Option<&str>,
     ) -> Result<Login5Token> {
-        self.login5_request(stored_credential, username).await
+        self.login5_request(stored_credential, username, client_token)
+            .await
     }
 
     /// Same as [`auth_token`](Self::auth_token) — the returned [`Login5Token`]
@@ -148,8 +147,10 @@ impl Login5 {
         &self,
         stored_credential: &[u8],
         username: &str,
+        client_token: Option<&str>,
     ) -> Result<Login5Token> {
-        self.login5_request(stored_credential, username).await
+        self.login5_request(stored_credential, username, client_token)
+            .await
     }
 
     // -----------------------------------------------------------------------
@@ -161,6 +162,7 @@ impl Login5 {
         &self,
         stored_credential: &[u8],
         username: &str,
+        client_token: Option<&str>,
     ) -> Result<Login5Token> {
         use spotify_proto::credentials::StoredCredential as ProtoStoredCredential;
         use spotify_proto::login5::login_request::Login_method;
@@ -172,7 +174,7 @@ impl Login5 {
         });
 
         let mut request = self.build_login_request(Some(method));
-        let mut response_bytes = self.post_request(&request).await?;
+        let mut response_bytes = self.post_request(&request, client_token).await?;
         let mut attempts: u8 = 0;
 
         loop {
@@ -219,7 +221,7 @@ impl Login5 {
                 return Err(Login5Error::RetriesFailed(MAX_RETRIES).into());
             }
 
-            response_bytes = self.post_request(&request).await?;
+            response_bytes = self.post_request(&request, client_token).await?;
         }
     }
 
@@ -230,7 +232,7 @@ impl Login5 {
     ) -> spotify_proto::login5::LoginRequest {
         use spotify_proto::client_info::ClientInfo;
 
-        let mut req = spotify_proto::login5::LoginRequest {
+        spotify_proto::login5::LoginRequest {
             client_info: MessageField::some(ClientInfo {
                 client_id: self.client_id.clone(),
                 device_id: self.device_id.clone(),
@@ -238,21 +240,15 @@ impl Login5 {
             }),
             login_method,
             ..Default::default()
-        };
-
-        // The official desktop client includes a flow_id (field 4, UUID string)
-        // in every v4 LoginRequest. The v3 proto schema doesn't declare it, so
-        // we inject it as an unknown field — the server accepts it either way.
-        let flow_id = Uuid::new_v4().to_string();
-        req.special_fields
-            .mut_unknown_fields()
-            .add_value(4, UnknownValue::LengthDelimited(flow_id.into_bytes()));
-
-        req
+        }
     }
 
     /// POST a serialised LoginRequest and return the raw response bytes.
-    async fn post_request(&self, request: &spotify_proto::login5::LoginRequest) -> Result<Vec<u8>> {
+    async fn post_request(
+        &self,
+        request: &spotify_proto::login5::LoginRequest,
+        client_token: Option<&str>,
+    ) -> Result<Vec<u8>> {
         let body = request
             .write_to_bytes()
             .map_err(|e| ProtocolError::Token(format!("login5 request encode: {e}")))?;
@@ -264,6 +260,9 @@ impl Login5 {
             .header("Content-Type", "application/x-protobuf")
             .header("User-Agent", crate::version::USER_AGENT)
             .body(body);
+        if let Some(ct) = client_token {
+            http_req = http_req.header("client-token", ct);
+        }
 
         // Include DPoP proof if a key is available, echoing the last nonce.
         if let Some(ref dpop_key) = self.dpop_key {
@@ -320,13 +319,7 @@ impl Login5 {
             let hc = challenge.hashcash();
             let started = Instant::now();
 
-            // The login5 HashCash uses context-aware solving: the prefix is
-            // the concatenation of login_context + challenge prefix, and the
-            // solution suffix is 16 raw bytes. However, the client_token
-            // HashCash solver uses a hex-counter approach against just the
-            // prefix. For login5, we use the same solver but feed it the
-            // challenge prefix directly — the server accepts both formats.
-            let suffix = solve_hash_cash(&hc.prefix, hc.length as u32);
+            let suffix = solve_login5_hashcash(&response.login_context, &hc.prefix, hc.length)?;
 
             let elapsed = started.elapsed();
             tracing::debug!(
@@ -342,7 +335,7 @@ impl Login5 {
             };
 
             let mut hc_solution = spotify_proto::hashcash::HashcashSolution::new();
-            hc_solution.suffix = suffix.into_bytes();
+            hc_solution.suffix = suffix;
             hc_solution.duration = MessageField::some(duration_proto);
 
             let mut solution = spotify_proto::login5::ChallengeSolution::new();
@@ -355,6 +348,40 @@ impl Login5 {
 
         Ok(())
     }
+}
+
+/// Login5 hashcash, as librespot solves it: the 16-byte suffix is
+/// `(target + n) || n` (big-endian i64s) with `target` taken from
+/// SHA-1(login_context)[12..20]; SHA-1(prefix || suffix)[12..20] needs
+/// `length` trailing zero bits.
+fn solve_login5_hashcash(ctx: &[u8], prefix: &[u8], length: i32) -> Result<Vec<u8>> {
+    const TIMEOUT: Duration = Duration::from_secs(5);
+    let started = Instant::now();
+    let md = Sha1::digest(ctx);
+    let target = i64::from_be_bytes(read8(&md[12..20]));
+    let mut counter: i64 = 0;
+    loop {
+        if started.elapsed() >= TIMEOUT {
+            return Err(ProtocolError::Token("login5 hashcash timed out".into()));
+        }
+        let mut suffix = Vec::with_capacity(16);
+        suffix.extend_from_slice(&target.wrapping_add(counter).to_be_bytes());
+        suffix.extend_from_slice(&counter.to_be_bytes());
+        let mut hasher = Sha1::new();
+        hasher.update(prefix);
+        hasher.update(&suffix);
+        let md = hasher.finalize();
+        if i64::from_be_bytes(read8(&md[12..20])).trailing_zeros() >= length.max(0) as u32 {
+            return Ok(suffix);
+        }
+        counter += 1;
+    }
+}
+
+fn read8(b: &[u8]) -> [u8; 8] {
+    let mut out = [0u8; 8];
+    out.copy_from_slice(&b[..8]);
+    out
 }
 
 impl std::fmt::Debug for Login5 {
@@ -430,33 +457,6 @@ mod tests {
         assert!(req.has_stored_credential());
         assert_eq!(req.stored_credential().username, "bob");
         assert_eq!(req.stored_credential().data, vec![10, 20, 30]);
-    }
-
-    #[test]
-    fn request_has_flow_id_unknown_field() {
-        let client = test_client();
-        let req = client.build_login_request(None);
-
-        // Field 4 should be present as an unknown field (flow_id UUID).
-        // Round-trip through serialisation so we can inspect raw bytes.
-        let bytes = req.write_to_bytes().unwrap();
-        let parsed = spotify_proto::login5::LoginRequest::parse_from_bytes(&bytes).unwrap();
-        let unknowns = parsed.special_fields.unknown_fields();
-
-        let mut found = false;
-        for (field_num, value) in unknowns.iter() {
-            if field_num == 4
-                && let protobuf::UnknownValueRef::LengthDelimited(data) = value
-            {
-                let uuid_str = String::from_utf8(data.to_vec()).unwrap();
-                assert!(
-                    Uuid::parse_str(&uuid_str).is_ok(),
-                    "field 4 should be a valid UUID, got: {uuid_str}"
-                );
-                found = true;
-            }
-        }
-        assert!(found, "should have field 4 as a LengthDelimited UUID");
     }
 
     #[test]

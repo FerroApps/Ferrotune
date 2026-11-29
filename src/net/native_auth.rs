@@ -103,25 +103,9 @@ impl NativeAuth {
         };
         let device_id = session.device_id().to_owned();
 
-        // Build the spotify-protocol DPoP key from the same keyring secret.
-        // Both serialisation formats are compatible (JSON with base64url P-256
-        // scalar), so the same keyring entry works for both.
-        let sp_dpop_key = match secrets.get(DPOP_KEYRING_KEY)? {
-            Some(s) => match spotify_protocol::DpopKey::from_secret(s.expose().as_bytes()) {
-                Ok(k) => Some(Arc::new(k)),
-                Err(e) => {
-                    tracing::warn!(error = %e, "could not load DPoP key for spotify-protocol Login5");
-                    None
-                }
-            },
-            None => None,
-        };
-        let login5 = spotify_protocol::Login5::new(
-            http.clone(),
-            client_id.clone(),
-            device_id.clone(),
-            sp_dpop_key,
-        );
+        // Login5 v3 takes no DPoP proof (a proof there is refused).
+        let login5 =
+            spotify_protocol::Login5::new(http.clone(), client_id.clone(), device_id.clone(), None);
 
         Ok(Self {
             session: RwLock::new(session),
@@ -232,9 +216,10 @@ impl TokenSource for NativeAuth {
             // of librespot's session.login5(). This decouples token refresh
             // from the librespot AP channel — the first step toward removing
             // the librespot dependency entirely.
+            let client_token = SessionAuth::client_token(self).await.ok().flatten();
             let t = self
                 .login5
-                .auth_token_and_credential(&auth_data, &username)
+                .auth_token_and_credential(&auth_data, &username, client_token.as_deref())
                 .await
                 .map_err(|e| Error::auth(format!("could not get a session token: {e}")))?;
 
