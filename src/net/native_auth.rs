@@ -13,7 +13,7 @@
 //! 4. Exposes the DPoP key + shared nonce state the `InternalClient` uses
 //!    to sign every HTTP request with a DPoP proof JWT.
 //!
-//! The server sees: the official desktop user-agent (`Spotify/103008620
+//! The server sees: the official desktop user-agent (`Spotify/130800620
 //! Linux/0 (desktop)`), the official client id, bearer tokens, a client
 //! token, AND a DPoP proof — exactly like a real desktop client.
 //!

@@ -17,7 +17,7 @@ pub const SEMVER: &str = env!("CARGO_PKG_VERSION");
 pub const BUILD_ID: &str = env!("LIBRESPOT_BUILD_ID");
 
 /// The protocol version of the Spotify desktop client (1.3.8.620).
-pub const SPOTIFY_VERSION: u64 = 103_008_620;
+pub const SPOTIFY_VERSION: u64 = 130_800_620;
 
 /// The semantic version of the Spotify desktop client.
 pub const SPOTIFY_SEMANTIC_VERSION: &str = "1.3.8.620";
@@ -36,7 +36,7 @@ pub const SPOTIFY_MOBILE_PROPERTY_SET_ID: &str =
 pub const SPOTIFY_SPIRC_VERSION: &str = "3.2.6";
 
 /// The user agent to fall back to, if one could not be determined dynamically.
-pub const FALLBACK_USER_AGENT: &str = "Spotify/103008620 Linux/0 (desktop)";
+pub const FALLBACK_USER_AGENT: &str = "Spotify/130800620 Linux/0 (desktop)";
 
 pub fn spotify_version() -> String {
     match crate::config::OS {

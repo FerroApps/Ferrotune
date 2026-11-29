@@ -446,11 +446,6 @@ async fn login_flow(
 ) -> Result<SessionReady> {
     let code = oauth::wait_for_callback(listener, state, LOGIN_TIMEOUT).await?;
     let http = http_client();
-    // Load the DPoP key *before* the exchange — the authorize URL was
-    // built with its thumbprint, so the server will expect a proof made
-    // with the matching private key.
-    let s = secrets.clone();
-    let dpop_key = blocking(move || crate::net::dpop::load_or_generate(s.as_ref())).await?;
     let tokens = oauth::exchange_code(
         &http,
         &config.accounts_base,
@@ -458,7 +453,7 @@ async fn login_flow(
         &code,
         &config.redirect_uri(),
         &verifier,
-        Some(&dpop_key as &dyn oauth::DpopProver),
+        None,
     )
     .await?;
     // The browser token is used once, to open the session; only the
@@ -929,16 +924,9 @@ impl App {
         let client_id = self.config.client_id.clone();
         let pkce = oauth::Pkce::generate();
         let state = oauth::random_state();
-        // Load the DPoP key (persisted in the keyring) so the authorize
-        // code is bound to it; `login_flow` later reuses the same key for
-        // the token exchange proof.
-        let dpop_jkt = match crate::net::dpop::load_or_generate(self.secrets.as_ref()) {
-            Ok(k) => Some(k.jkt().to_owned()),
-            Err(e) => {
-                tracing::warn!(error = %e, "DPoP key not available; login will be unbound");
-                None
-            }
-        };
+        // Unbound (no dpop_jkt): this token only opens the AP session, and
+        // AP login has no way to present a DPoP proof, so a bound token is
+        // refused with "Premium account required".
         let url = match oauth::authorize_url(
             &self.config.accounts_base,
             &client_id,
@@ -946,7 +934,7 @@ impl App {
             &pkce.challenge,
             &state,
             config::SCOPES,
-            dpop_jkt.as_deref(),
+            None,
         ) {
             Ok(u) => u,
             Err(e) => {

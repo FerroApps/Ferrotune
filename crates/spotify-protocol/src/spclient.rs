@@ -174,6 +174,6 @@ mod tests {
     fn header_constants() {
         assert_eq!(APP_PLATFORM, "Linux");
         assert_eq!(APP_VERSION, "1.3.8.620");
-        assert_eq!(version::USER_AGENT, "Spotify/103008620 Linux/0 (desktop)");
+        assert_eq!(version::USER_AGENT, "Spotify/130800620 Linux/0 (desktop)");
     }
 }

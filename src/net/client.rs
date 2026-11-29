@@ -190,7 +190,7 @@ pub struct ClientHeaders {
 }
 
 /// Numeric build id announced by the official Linux desktop client 1.3.8.620.
-pub const SPOTIFY_BUILD_VERSION: u64 = 103_008_620;
+pub const SPOTIFY_BUILD_VERSION: u64 = 130_800_620;
 
 /// Semantic version of the official Linux desktop client we mimic.
 pub const SPOTIFY_SEMANTIC_VERSION: &str = "1.3.8.620";
@@ -623,7 +623,7 @@ mod tests {
     fn headers_match_official_desktop_client() {
         let h = ClientHeaders::from_environment();
         assert!(
-            h.user_agent.starts_with("Spotify/103008620 "),
+            h.user_agent.starts_with("Spotify/130800620 "),
             "{}",
             h.user_agent
         );
