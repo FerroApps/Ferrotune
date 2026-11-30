@@ -16,7 +16,6 @@ pub mod dpop;
 pub mod images;
 pub mod model;
 pub mod mpris;
-pub mod native;
 pub mod native_auth;
 pub mod paging;
 pub mod pathfinder;

@@ -52,7 +52,7 @@ use crate::net::playback::{
     RemoteTrack,
 };
 use crate::net::session::{
-    self, ConnectOptions, SessionCredentials, SessionOptions, SpotifySession, StoredCredentials,
+    self, SessionCredentials, SessionOptions, SpotifySession, StoredCredentials,
 };
 use crate::store::{Kind, Store};
 
@@ -192,6 +192,9 @@ pub struct App {
     pub playback_block: Option<PlaybackBlock>,
     /// Spotify Soloist, the official player, as the local audio engine.
     pub soloist: soloist::SoloistState,
+    /// Soloist plays audio here: always, except with the simulated engine
+    /// of `--mock`.
+    pub soloist_on: bool,
     skip_guard: state::SkipGuard,
     /// Playlist owner display names by username (`meta.rs`).
     pub owner_names: HashMap<String, String>,
@@ -297,29 +300,16 @@ where
 fn session_options(
     config: &Config,
     settings: &config::Settings,
-    volume: f32,
     device_id: &str,
 ) -> SessionOptions {
-    let name = if settings.device_name.trim().is_empty() {
-        config.device_name.clone()
-    } else {
-        settings.device_name.trim().to_owned()
-    };
     SessionOptions {
         client_id: config.client_id.clone(),
         device_id: Some(device_id.to_owned()),
         autoplay: settings.autoplay,
-        // With Soloist, Soloist is this computer's Connect device: never
-        // announce a second "Ferrotune", but keep the controller.
-        controller: settings.engine == config::AudioEngine::Soloist,
-        connect: (settings.connect && settings.engine != config::AudioEngine::Soloist).then(|| {
-            ConnectOptions {
-                name,
-                bitrate: settings.bitrate.into(),
-                normalisation: settings.normalisation,
-                initial_volume: volume,
-            }
-        }),
+        // Soloist is this computer's Connect device: never announce a
+        // second "Ferrotune", but keep the controller.
+        controller: true,
+        connect: None,
     }
 }
 
@@ -327,14 +317,8 @@ fn session_options(
 pub fn engine_kind(mock: bool, s: &config::Settings) -> EngineKind {
     if mock {
         EngineKind::Mock
-    } else if s.engine == config::AudioEngine::Native {
-        EngineKind::Native(s.bitrate.into(), s.normalisation)
     } else {
-        EngineKind::Librespot(
-            s.bitrate.into(),
-            s.normalisation,
-            s.engine != config::AudioEngine::Soloist,
-        )
+        EngineKind::Librespot(s.bitrate.into(), s.normalisation, false)
     }
 }
 
@@ -637,6 +621,7 @@ impl App {
             local_denied: false,
             playback_block: None,
             soloist: soloist::SoloistState::default(),
+            soloist_on: !mock,
             skip_guard: state::SkipGuard::default(),
             owner_names: HashMap::new(),
             owner_requested: HashSet::new(),
@@ -718,12 +703,7 @@ impl App {
     }
 
     fn session_opts(&self) -> SessionOptions {
-        session_options(
-            &self.config,
-            &self.settings,
-            self.playback.effective_volume(),
-            &self.device_id,
-        )
+        session_options(&self.config, &self.settings, &self.device_id)
     }
 
     fn restore_task(&self) -> Task<Message> {
@@ -1752,16 +1732,6 @@ impl App {
                 self.reload_on_play = true;
                 let message = if reason.is_key_denied() {
                     self.local_denied = true;
-                    if self.settings.engine == config::AudioEngine::Builtin {
-                        // Auto-switch to the Native engine which bypasses
-                        // the AP audio-key channel.
-                        self.reload_on_play = true;
-                        self.show_toast("Audio key denied. Switching to native playback\u{2026}");
-                        return self.switch_engine(config::AudioEngine::Native);
-                    }
-                    if !self.soloist_enabled() {
-                        self.soloist.card = true;
-                    }
                     let mut m = reason.describe().to_owned();
                     m.push_str(" You can play on another device instead.");
                     m
@@ -3100,7 +3070,10 @@ impl App {
                 self.on_soloist_key(r);
                 Task::none()
             }
-            Done::SoloistKeySaved(r) => self.on_soloist_key_saved(r),
+            Done::SoloistKeySaved(r) => {
+                self.on_soloist_key_saved(r);
+                Task::none()
+            }
             Done::AutostartLoaded(on) => {
                 self.autostart = on;
                 Task::none()
@@ -3510,6 +3483,8 @@ mod tests {
         app.auth = AuthState::SignedIn {
             user: crate::mock::user(),
         };
+        // The simulated local engine; Soloist tests turn it back on.
+        app.soloist_on = false;
         let (h, rx) = PlaybackHandle::channel();
         app.engine = Some(h);
         let (pl, page) = crate::mock::playlist("pl01").unwrap();
@@ -3593,9 +3568,6 @@ mod tests {
         use crate::net::connect_ctl::{ClusterState, DeviceKind, RemoteDevice};
         let (mut app, mut rx, tracks) = real_app_playing();
         app.session = Some(fake_session());
-        // Start on Native so the auto-switch from Builtin doesn't fire;
-        // this tests the fallback when Native itself fails.
-        app.settings.engine = config::AudioEngine::Native;
         let _ = app.update(ui(Ui::PlayFrom(
             TrackSource::Playlist("pl01".into()),
             Some(0),
@@ -4070,7 +4042,7 @@ mod tests {
         Vec<Track>,
     ) {
         let (mut app, rx, tracks) = real_app_playing();
-        app.settings.engine = config::AudioEngine::Soloist;
+        app.soloist_on = true;
         let (h, ctl) = SoloistHandle::channel();
         let sol = |e| Message::Net(Net::Soloist(e));
         let _ = app.update(sol(SoloistEvent::Ready(h)));
@@ -4099,25 +4071,19 @@ mod tests {
     }
 
     #[test]
-    fn soloist_turns_off_our_connect_device_and_local_player() {
-        let mut s = config::Settings {
-            engine: config::AudioEngine::Soloist,
-            ..config::Settings::default()
-        };
-        let o = session_options(&Config::for_tests(), &s, 0.5, "id");
+    fn soloist_is_the_only_player() {
+        let s = config::Settings::default();
+        let o = session_options(&Config::for_tests(), &s, "id");
         assert!(o.connect.is_none(), "no second Ferrotune device");
         assert!(o.controller, "the Connect controller stays");
         assert!(matches!(
             engine_kind(false, &s),
             EngineKind::Librespot(_, _, false)
         ));
-        s.engine = config::AudioEngine::Builtin;
-        let o = session_options(&Config::for_tests(), &s, 0.5, "id");
-        assert!(o.connect.is_some() && !o.controller);
-        assert!(matches!(
-            engine_kind(false, &s),
-            EngineKind::Librespot(_, _, true)
-        ));
+        let mut cfg = Config::for_tests();
+        cfg.mock = false;
+        let (app, _) = App::boot(cfg, Options::default());
+        assert!(app.soloist_enabled());
     }
 
     #[test]
@@ -4265,47 +4231,23 @@ mod tests {
         assert!(!app.soloist_card());
     }
 
-    #[tokio::test]
-    async fn audio_key_denied_offers_soloist_and_a_saved_key_switches_engine() {
-        use crate::net::audio_diag::UnavailableReason as R;
+    #[test]
+    fn saving_the_soloist_key_configures_the_engine() {
         let (mut app, _rx, _tracks) = real_app_playing();
-        app.session = Some(fake_session());
-        // Start on Native so the auto-switch from Builtin doesn't fire.
-        app.settings.engine = config::AudioEngine::Native;
-        let _ = app.update(ui(Ui::PlayFrom(
-            TrackSource::Playlist("pl01".into()),
-            Some(0),
-        )));
-        unavailable(&mut app, R::AudioKeyDenied { code: 1 });
-        assert!(app.soloist_card(), "the setup card opens");
+        app.soloist_on = true;
         feed(&mut app, Done::SoloistKey(Ok(None)));
-        assert!(app.soloist.wants_key());
+        assert!(app.soloist.wants_key(), "the setup card asks for the key");
         // A bad paste is refused without touching the keyring.
         let s = |u| ui(Ui::Soloist(soloist::SoloistUi::KeyInput(u)));
         let _ = app.update(s(crate::auth::secrets::Secret::new("bad key")));
         let _ = app.update(ui(Ui::Soloist(soloist::SoloistUi::SaveKey)));
         assert!(app.toast.as_ref().unwrap().0.contains("API key"));
-        assert_eq!(app.settings.engine, config::AudioEngine::Native);
-        // Saved: Soloist becomes the engine and the session is rebuilt.
         feed(
             &mut app,
             Done::SoloistKeySaved(Ok(crate::auth::secrets::Secret::new("good-key-123456"))),
         );
-        assert_eq!(app.settings.engine, config::AudioEngine::Soloist);
-        assert!(
-            app.session.is_none(),
-            "reconnects without our Connect device"
-        );
-        assert!(!app.local_denied);
-        assert!(matches!(
-            app.engine_kind,
-            EngineKind::Librespot(_, _, false)
-        ));
         assert!(app.soloist.has_key());
-        // Back to the built-in player.
-        let _ = app.update(ui(Ui::Soloist(soloist::SoloistUi::Enable(false))));
-        assert_eq!(app.settings.engine, config::AudioEngine::Builtin);
-        assert!(app.soloist.handle.is_none());
+        assert!(!app.soloist.wants_key());
     }
 
     #[test]
