@@ -61,7 +61,7 @@ fn key_row(app: &App) -> El<'_> {
 }
 
 /// Setup card: shown while Soloist needs the user (key, pairing, error),
-/// or when opened from Settings / the "audio key denied" path.
+/// or when opened from Settings.
 pub fn setup_card(app: &App) -> Option<El<'_>> {
     if !app.soloist_card() {
         return None;
@@ -69,9 +69,7 @@ pub fn setup_card(app: &App) -> Option<El<'_>> {
     let p = pal();
     let s = &app.soloist;
     let device = app.settings_device_name();
-    let (title, body, actions): (String, String, El<'_>) = if s.wants_key()
-        || (!app.soloist_enabled() && !s.has_key())
-    {
+    let (title, body, actions): (String, String, El<'_>) = if s.wants_key() || !s.has_key() {
         (
             "Play music on this computer".into(),
             "Spotify only plays audio on this PC through its official player, Spotify Soloist. \
@@ -93,17 +91,14 @@ pub fn setup_card(app: &App) -> Option<El<'_>> {
             EngineStatus::Error(_) | EngineStatus::Expired => (
                 "Spotify Soloist is not running".into(),
                 s.status.label(),
-                row![
-                    primary_button("Try again", Some(SoloistUi::UpdateNow)),
-                    outline_button("Use the built-in player", SoloistUi::Enable(false)),
-                ]
-                .spacing(8)
-                .into(),
+                primary_button("Try again", Some(SoloistUi::UpdateNow)),
             ),
             EngineStatus::Unsupported => (
                 "Spotify Soloist".into(),
-                "Spotify does not publish Soloist for this computer yet.".into(),
-                outline_button("Use the built-in player", SoloistUi::Enable(false)),
+                "Spotify does not publish Soloist for this computer yet. \
+                 Play on another of your Spotify devices instead."
+                    .into(),
+                row![].into(),
             ),
             EngineStatus::Ready => (
                 "Spotify Soloist is ready".into(),
@@ -147,28 +142,19 @@ pub fn setup_card(app: &App) -> Option<El<'_>> {
 pub fn settings_rows<'a>(
     app: &'a App,
     row_fn: fn(&'a str, Option<&'a str>, El<'a>) -> El<'a>,
-    switch: El<'a>,
 ) -> Vec<El<'a>> {
     let s = &app.soloist;
-    let mut rows = vec![row_fn(
-        "Play with Spotify Soloist",
-        Some(
-            "Spotify's official player plays the audio on this computer (downloaded from Spotify, needs your API key).",
-        ),
-        switch,
-    )];
-    if !app.soloist_enabled() {
-        return rows;
-    }
     let mut status = s.status.label();
     if let Some(m) = s.memory {
         status.push_str(&format!(" · {:.0} MB", m as f64 / (1024.0 * 1024.0)));
     }
-    rows.push(row_fn(
-        "Status",
-        None,
+    let mut rows = vec![row_fn(
+        "Spotify Soloist",
+        Some(
+            "Spotify's official player plays the audio on this computer (downloaded from Spotify, needs your API key).",
+        ),
         label(status, M.font_sm, pal().text_secondary, FONT).into(),
-    ));
+    )];
     let version = match &s.build {
         Some(b) => format!(
             "{} · expires {}",

@@ -97,14 +97,7 @@ pub fn view(app: &App) -> El<'_> {
             ),
         ],
     );
-    let mut playback_rows = super::soloist::settings_rows(
-        app,
-        setting_row,
-        toggler(app.soloist_enabled())
-            .on_toggle(|v| ui(Ui::Soloist(crate::app::soloist::SoloistUi::Enable(v))))
-            .size(20)
-            .into(),
-    );
+    let mut playback_rows = super::soloist::settings_rows(app, setting_row);
     playback_rows.extend([
             setting_row(
                 "Gapless playback",

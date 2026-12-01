@@ -27,6 +27,9 @@ use super::tokens::{AccessToken, TokenSource};
 use crate::auth::secrets::Secret;
 use crate::error::{Error, Result};
 
+// Re-export for the apresolve URL constant.
+use spotify_protocol::apresolve::APRESOLVE_URL;
+
 /// librespot's reusable credentials ("stored credentials" blob), kept only
 /// in the keyring.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,7 +71,7 @@ impl SessionCredentials {
             Self::AccessToken(t) => Credentials::with_access_token(t.expose()),
             Self::Stored(s) => Credentials {
                 username: Some(s.username.clone()),
-                auth_type: librespot_protocol::authentication::AuthenticationType::AUTHENTICATION_STORED_SPOTIFY_CREDENTIALS,
+                auth_type: spotify_proto::authentication::AuthenticationType::AUTHENTICATION_STORED_SPOTIFY_CREDENTIALS,
                 auth_data: B64
                     .decode(s.auth_data.as_bytes())
                     .map_err(|_| Error::revoked("stored Spotify credentials are corrupt"))?,
@@ -185,7 +188,7 @@ pub fn classify_login_failure(message: &str) -> Option<LoginFailure> {
     })
 }
 
-pub const PREMIUM_REQUIRED: &str = "Spotify Premium is required. Ferrotune plays audio through librespot, which only works with Premium accounts.";
+pub const PREMIUM_REQUIRED: &str = "Spotify rejected the session (the server returned \"Premium required\", which usually means the client was not recognised). Retrying with updated credentials may fix this.";
 
 fn map_connect_error(e: &librespot_core::Error, stored: bool) -> Error {
     use librespot_core::error::ErrorKind;
@@ -196,7 +199,6 @@ fn map_connect_error(e: &librespot_core::Error, stored: bool) -> Error {
         Some(LoginFailure::BadCredentials) => {
             return Error::auth("Spotify refused the login (bad credentials). Please try again.");
         }
-        // Not revoked: the stored credentials are kept.
         Some(LoginFailure::PremiumRequired) => return Error::auth(PREMIUM_REQUIRED),
         Some(LoginFailure::Transient) => {
             return Error::Net("Spotify could not complete the login right now".into());
@@ -287,6 +289,121 @@ async fn start_controller_dealer(session: &librespot_core::Session) -> bool {
     true
 }
 
+/// Pre-authenticate with Spotify's access point using our own
+/// `spotify_protocol` AP module (which sends a ClientHello that is
+/// byte-identical to the official desktop client). Returns stored credentials
+/// that can be used by librespot — librespot itself never does the first
+/// login, so its ClientHello is not the first thing the server sees.
+///
+/// When the input is an access token (browser login), this converts it into
+/// stored credentials via the AP. When it is already stored credentials,
+/// this re-validates them and obtains a fresh blob.
+async fn pre_authenticate(
+    creds: &SessionCredentials,
+    device_id: &str,
+) -> Result<StoredCredentials> {
+    use spotify_protocol::ap;
+
+    // Build spotify_protocol AP credentials from our SessionCredentials.
+    let sp_creds = match creds {
+        SessionCredentials::AccessToken(tok) => ap::Credentials {
+            username: None,
+            auth_type:
+                spotify_proto::authentication::AuthenticationType::AUTHENTICATION_SPOTIFY_TOKEN,
+            auth_data: tok.expose().as_bytes().to_vec(),
+        },
+        SessionCredentials::Stored(s) => {
+            let raw = B64
+                .decode(s.auth_data.as_bytes())
+                .map_err(|_| Error::revoked("stored Spotify credentials are corrupt"))?;
+            ap::Credentials {
+                username: Some(s.username.clone()),
+                auth_type: spotify_proto::authentication::AuthenticationType::AUTHENTICATION_STORED_SPOTIFY_CREDENTIALS,
+                auth_data: raw,
+            }
+        }
+    };
+
+    // Resolve access points via our own v2 URL.
+    let http = reqwest::Client::new();
+    let body = http
+        .get(APRESOLVE_URL)
+        .header(
+            "User-Agent",
+            format!(
+                "Spotify/{} Linux/0 (desktop)",
+                super::client::SPOTIFY_BUILD_VERSION
+            ),
+        )
+        .send()
+        .await
+        .map_err(|e| Error::Net(format!("AP resolve failed: {e}")))?
+        .bytes()
+        .await
+        .map_err(|e| Error::Net(format!("AP resolve body failed: {e}")))?;
+
+    let resolve_data = spotify_protocol::apresolve::parse_apresolve_response(&body)
+        .map_err(|e| Error::Net(format!("AP resolve parse failed: {e}")))?;
+    let aps = spotify_protocol::apresolve::resolve_to_access_points(resolve_data, None);
+
+    if aps.accesspoint.is_empty() {
+        return Err(Error::Net("no access points resolved".into()));
+    }
+
+    // Try each access point.
+    let mut last_err: Option<Error> = None;
+    for (host, port) in aps.accesspoint.iter().take(6) {
+        match ap::connect(host, *port).await {
+            Ok(mut transport) => {
+                match ap::authenticate(&mut transport, sp_creds.clone(), device_id).await {
+                    Ok(reusable) => {
+                        tracing::info!(
+                            username = %reusable.username,
+                            "pre-authenticated via spotify-protocol AP"
+                        );
+                        return Ok(StoredCredentials {
+                            username: reusable.username,
+                            auth_data: B64.encode(&reusable.auth_data),
+                        });
+                    }
+                    Err(ap::ApError::AuthFailed(code)) => {
+                        let msg = format!("AP auth failed: {code:?}");
+                        tracing::warn!(%msg);
+                        // On TryAnotherAP, continue to next AP
+                        if matches!(code, spotify_proto::keyexchange::ErrorCode::TryAnotherAP) {
+                            last_err = Some(Error::Net(msg));
+                            continue;
+                        }
+                        // Hard auth failures: map them
+                        if matches!(
+                            code,
+                            spotify_proto::keyexchange::ErrorCode::PremiumAccountRequired
+                        ) {
+                            return Err(Error::auth(PREMIUM_REQUIRED));
+                        }
+                        if matches!(code, spotify_proto::keyexchange::ErrorCode::BadCredentials) {
+                            return Err(Error::revoked(
+                                "Spotify refused the login (bad credentials)",
+                            ));
+                        }
+                        return Err(Error::auth(msg));
+                    }
+                    Err(e) => {
+                        tracing::warn!(error = %e, "AP auth error, trying next AP");
+                        last_err = Some(Error::Net(format!("AP auth error: {e}")));
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::debug!(host, port, error = %e, "AP connect failed");
+                last_err = Some(Error::Net(format!("AP connect failed: {e}")));
+            }
+        }
+    }
+
+    Err(last_err.unwrap_or_else(|| Error::Net("all access points failed".into())))
+}
+
 /// Open the session (and the Connect device when enabled). Returns fresh
 /// reusable credentials for the keyring.
 pub async fn connect(
@@ -294,7 +411,10 @@ pub async fn connect(
     opts: &SessionOptions,
 ) -> Result<(SpotifySession, StoredCredentials)> {
     let stored = creds.is_stored();
-    let credentials = creds.into_librespot()?;
+
+    // Build the librespot config early so we can read its device_id
+    // (a random UUID when the app doesn't persist one) and share it with
+    // the pre-authentication step.
     let mut config = librespot_core::SessionConfig {
         client_id: opts.client_id.clone(),
         autoplay: Some(opts.autoplay),
@@ -303,17 +423,62 @@ pub async fn connect(
     if let Some(id) = &opts.device_id {
         config.device_id = id.clone();
     }
+    let device_id = config.device_id.clone();
+
+    // Pre-authenticate through spotify_protocol's AP module. Its ClientHello
+    // is byte-identical to the official Spotify desktop client, so the server
+    // grants valid stored credentials. We then pass those to librespot, which
+    // never does the initial token→credential exchange itself.
+    let blessed = match pre_authenticate(&creds, &device_id).await {
+        Ok(c) => {
+            tracing::info!("pre-auth succeeded, using blessed stored credentials");
+            Some(c)
+        }
+        Err(e) => {
+            // If pre-auth failed with a hard error (premium, bad creds),
+            // propagate it immediately — no point trying librespot.
+            if e.is_revoked() || e.to_string().contains("Premium") {
+                return Err(e);
+            }
+            tracing::warn!(error = %e, "pre-auth failed, falling back to librespot direct");
+            None
+        }
+    };
+
+    // Convert to librespot credentials. When pre-auth succeeded, always use
+    // the blessed stored credentials instead of the original ones.
+    let credentials = if let Some(ref blessed_creds) = blessed {
+        let raw = B64
+            .decode(blessed_creds.auth_data.as_bytes())
+            .map_err(|_| Error::revoked("blessed credentials are corrupt"))?;
+        Credentials {
+            username: Some(blessed_creds.username.clone()),
+            auth_type: spotify_proto::authentication::AuthenticationType::AUTHENTICATION_STORED_SPOTIFY_CREDENTIALS,
+            auth_data: raw,
+        }
+    } else {
+        creds.into_librespot()?
+    };
     let mut device = None;
     let mut session = librespot_core::Session::new(config.clone(), None);
     if let Some(c) = &opts.connect {
         // Spirc opens the session itself after registering its listeners.
         match start_connect(session.clone(), credentials.clone(), c).await {
             Ok(d) => device = Some(Arc::new(d)),
-            // A refused login would be refused again without Connect.
-            Err(e) if classify_login_failure(&e.error.to_string()).is_some() => {
-                return Err(map_connect_error(&e, stored));
-            }
             Err(e) => {
+                let failure = classify_login_failure(&e.error.to_string());
+                // "Premium required" from Connect may just mean the AP
+                // blocks third-party Connect registrations — the plain
+                // session (no Spirc device) can still work, and the DPoP
+                // credential upgrade that runs after the first token fetch
+                // may fix it for the next session.
+                let fatal = matches!(
+                    failure,
+                    Some(LoginFailure::BadCredentials | LoginFailure::Other)
+                );
+                if fatal {
+                    return Err(map_connect_error(&e, stored));
+                }
                 tracing::warn!(error = %e, "Spotify Connect unavailable; continuing without it");
                 session.shutdown();
                 session = librespot_core::Session::new(config, None);
@@ -346,14 +511,24 @@ pub async fn connect(
 
 /// [`SessionAuth`] over a live librespot session. The session can be swapped
 /// after a reconnect without rebuilding the backends.
+///
+/// Token refresh uses `spotify_protocol::Login5` (an independent HTTP client
+/// to `login5.spotify.com`), decoupled from librespot's AP channel. The
+/// librespot session is still used for spclient endpoint resolution, client
+/// tokens, and identity queries.
 pub struct LiveAuth {
     session: RwLock<librespot_core::Session>,
+    login5: spotify_protocol::Login5,
 }
 
 impl LiveAuth {
-    pub fn new(session: librespot_core::Session) -> Self {
+    pub fn new(session: librespot_core::Session, http: reqwest::Client) -> Self {
+        let client_id = session.client_id();
+        let device_id = session.device_id().to_owned();
+        let login5 = spotify_protocol::Login5::new(http, client_id, device_id, None);
         Self {
             session: RwLock::new(session),
+            login5,
         }
     }
 
@@ -378,18 +553,33 @@ impl TokenSource for LiveAuth {
             if session.is_invalid() {
                 return Err(Error::Net("the Spotify session is reconnecting".into()));
             }
-            // login5 with the session's stored credentials: the same token
-            // source librespot's spclient and dealer use.
-            let t = session
-                .login5()
-                .auth_token()
+
+            // Get the stored credential and username from the librespot
+            // session — the AP authentication blob that login5 exchanges
+            // for access tokens.
+            let auth_data = session.auth_data();
+            let username = session.username();
+
+            // Use spotify_protocol::Login5 for the token exchange instead
+            // of librespot's session.login5(), decoupling token refresh
+            // from the librespot AP channel.
+            let client_token = session.spclient().client_token().await.ok();
+            let t = self
+                .login5
+                .auth_token(&auth_data, &username, client_token.as_deref())
                 .await
                 .map_err(|e| Error::auth(format!("could not get a session token: {e}")))?;
-            let age = t.timestamp.elapsed().unwrap_or_default();
-            let left = t.expires_in.saturating_sub(age);
+
+            let left = if t.is_expired() {
+                Duration::from_secs(1)
+            } else {
+                t.expires_in
+                    .saturating_sub(t.obtained_at.elapsed())
+                    .max(Duration::from_secs(1))
+            };
             Ok(AccessToken {
-                secret: Secret::new(t.access_token),
-                expires_at: Instant::now() + left.max(Duration::from_secs(1)),
+                secret: Secret::new(t.access_token().to_owned()),
+                expires_at: Instant::now() + left,
             })
         })
     }
