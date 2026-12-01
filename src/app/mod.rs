@@ -4079,6 +4079,29 @@ mod tests {
     }
 
     #[test]
+    fn paste_key_takes_only_a_key_from_the_clipboard() {
+        let (mut app, _rx, _tracks) = real_app_playing();
+        app.soloist_on = true;
+        feed(&mut app, Done::SoloistKey(Ok(None)));
+        let pasted = |t: Option<&str>| {
+            ui(Ui::Soloist(soloist::SoloistUi::Pasted(
+                t.map(crate::auth::secrets::Secret::new),
+            )))
+        };
+        let _ = app.update(pasted(None));
+        assert!(app.toast.as_ref().unwrap().0.contains("Paste key"));
+        assert!(app.soloist.key_input.is_none());
+        let _ = app.update(pasted(Some("two words")));
+        assert!(app.soloist.key_input.is_none(), "not a key");
+        let _ = app.update(pasted(Some("  good-key-123456\n")));
+        assert_eq!(
+            app.soloist.key_input.as_ref().map(|k| k.expose()),
+            Some("  good-key-123456\n"),
+            "kept for the save, which trims it"
+        );
+    }
+
+    #[test]
     fn silent_login_rejection_falls_back_to_browser_login() {
         let mut cfg = Config::for_tests();
         cfg.mock = false;

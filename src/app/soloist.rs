@@ -69,6 +69,9 @@ pub enum SoloistUi {
     OpenKeyPage,
     KeyInput(Secret),
     SaveKey,
+    /// Read the key from the clipboard and save it (one click).
+    PasteKey,
+    Pasted(Option<Secret>),
     ReplaceKey,
     UpdateNow,
     Repair,
@@ -385,6 +388,23 @@ impl App {
                 let v: String = k.expose().chars().take(600).collect();
                 self.soloist.key_input = Some(Secret::new(v));
                 Task::none()
+            }
+            SoloistUi::PasteKey => iced::clipboard::read().map(|text| {
+                super::ui(super::Ui::Soloist(SoloistUi::Pasted(text.map(Secret::new))))
+            }),
+            SoloistUi::Pasted(text) => {
+                if text
+                    .as_ref()
+                    .and_then(|t| normalize_api_key(t.expose()))
+                    .is_none()
+                {
+                    self.show_toast(
+                        "Copy your API key on the Spotify for Developers page first, then press Paste key.",
+                    );
+                    return Task::none();
+                }
+                self.soloist.key_input = text;
+                self.update_soloist_ui(SoloistUi::SaveKey)
             }
             SoloistUi::SaveKey => {
                 let raw = self

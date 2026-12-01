@@ -45,7 +45,8 @@ fn key_row(app: &App) -> El<'_> {
     let can_save = !value.trim().is_empty();
     row![
         outline_button("Get API key", SoloistUi::OpenKeyPage),
-        text_input("Paste your Spotify Soloist API key", value)
+        primary_button("Paste key", Some(SoloistUi::PasteKey)),
+        text_input("or type it here", value)
             .secure(true)
             .on_input(|v| msg(SoloistUi::KeyInput(crate::auth::secrets::Secret::new(v))))
             .on_submit(msg(SoloistUi::SaveKey))
@@ -72,9 +73,11 @@ pub fn setup_card(app: &App) -> Option<El<'_>> {
     let (title, body, actions): (String, String, El<'_>) = if s.wants_key() || !s.has_key() {
         (
             "Play music on this computer".into(),
-            "Spotify only plays audio on this PC through its official player, Spotify Soloist. \
-             Ferrotune downloads it from Spotify and runs it for you. It needs your personal \
-             API key (Premium): create it once in Spotify for Developers and paste it here."
+            "Spotify plays audio on this PC through its official player, Spotify Soloist, \
+             which needs a personal API key. It takes a minute, once:\n\
+             1. Press Get API key and sign in with your Spotify Premium account.\n\
+             2. Create the key and copy it.\n\
+             3. Come back and press Paste key."
                 .into(),
             key_row(app),
         )
