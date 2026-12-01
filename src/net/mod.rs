@@ -7,7 +7,6 @@
 //!
 //! Never touches UI types. The public Web API (api.spotify.com) is not used.
 
-pub mod audio_diag;
 pub mod backend;
 pub mod client;
 pub mod client_token;

@@ -6,9 +6,9 @@ use iced::{Alignment, Length, Padding};
 
 use super::theme::{self, FONT, FONT_BOLD, M, pal};
 use super::widgets::{El, bold, fill, label, secondary};
-use crate::app::settings::{SettingChange, quality_label};
+use crate::app::settings::SettingChange;
 use crate::app::{App, Ui, ui};
-use crate::config::{Bitrate, ThemeChoice};
+use crate::config::ThemeChoice;
 
 fn section<'a>(title: &'a str, rows: Vec<El<'a>>) -> El<'a> {
     let mut col = column![bold(title, M.font_lg)].spacing(12);
@@ -74,49 +74,12 @@ fn format_bytes(n: u64) -> String {
 
 pub fn view(app: &App) -> El<'_> {
     let s = &app.settings;
-    let audio = section(
-        "Audio quality",
-        vec![
-            setting_row(
-                "Streaming quality",
-                Some("Higher quality uses more data."),
-                chips(
-                    s.bitrate,
-                    &[
-                        (Bitrate::Low, quality_label(Bitrate::Low)),
-                        (Bitrate::Normal, quality_label(Bitrate::Normal)),
-                        (Bitrate::High, quality_label(Bitrate::High)),
-                    ],
-                    SettingChange::Quality,
-                ),
-            ),
-            setting_row(
-                "Normalize volume",
-                Some("Set the same volume level for all songs."),
-                switch(s.normalisation, SettingChange::Normalisation),
-            ),
-        ],
-    );
     let mut playback_rows = super::soloist::settings_rows(app, setting_row);
-    playback_rows.extend([
-            setting_row(
-                "Gapless playback",
-                Some("Start the next song without a pause. (Crossfade is not supported.)"),
-                switch(s.gapless, SettingChange::Gapless),
-            ),
-            setting_row(
-                "Autoplay",
-                Some("Keep playing similar songs when your music ends (Spotify Connect)."),
-                switch(s.autoplay, SettingChange::Autoplay),
-            ),
-            setting_row(
-                "Play on this computer",
-                Some(
-                    "When off, or when Spotify does not allow playback here, music plays on your active Spotify device.",
-                ),
-                switch(s.play_local, SettingChange::PlayLocal),
-            ),
-    ]);
+    playback_rows.extend([setting_row(
+        "Autoplay",
+        Some("Keep playing similar songs when your music ends (Spotify Connect)."),
+        switch(s.autoplay, SettingChange::Autoplay),
+    )]);
     let playback = section("Playback", playback_rows);
     let name = text_input(&app.config.device_name, &s.device_name)
         .on_input(|v| ui(Ui::Setting(SettingChange::DeviceName(v))))
@@ -127,14 +90,11 @@ pub fn view(app: &App) -> El<'_> {
         .style(theme::search_input);
     let connect = section(
         "Spotify Connect",
-        vec![
-            setting_row(
-                "Show this computer to other devices",
-                Some("Lets your phone play music here."),
-                switch(s.connect, SettingChange::Connect),
-            ),
-            setting_row("Device name", Some("Press Enter to save."), name.into()),
-        ],
+        vec![setting_row(
+            "Device name",
+            Some("Press Enter to save."),
+            name.into(),
+        )],
     );
     let display = section(
         "Display",
@@ -210,7 +170,6 @@ pub fn view(app: &App) -> El<'_> {
     container(
         column![
             row![bold("Settings", 32.0), fill()],
-            audio,
             playback,
             connect,
             display,

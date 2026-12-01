@@ -15,8 +15,6 @@ default-run = "ferrotune"
 iced = { version = "0.14", features = ["tokio", "image", "advanced", "svg"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util", "fs", "process"] }
 librespot-core = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
-librespot-playback = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots", "rodio-backend"] }
-librespot-metadata = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
 librespot-protocol = "0.8"
 spotify-proto = { path = "crates/spotify-proto" }
 spotify-protocol = { path = "crates/spotify-protocol" }
@@ -37,7 +35,6 @@ rand = "0.9"
 url = "2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 futures = "0.3"
-librespot-connect = { version = "0.8", default-features = false, features = ["rustls-tls-webpki-roots"] }
 protobuf = "3.7"
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect"] }
 flate2 = "1"
