@@ -3,7 +3,7 @@ members = [".", "crates/spotify-proto", "crates/spotify-protocol"]
 
 [package]
 name = "ferrotune"
-version = "0.9.1"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Lightweight native Spotify desktop client written in Rust (unofficial)"
