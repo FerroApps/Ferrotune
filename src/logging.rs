@@ -246,7 +246,7 @@ impl<'a> MakeWriter<'a> for RedactingMakeWriter {
 pub fn init(log_path: Option<&Path>) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
         // librespot is chatty at info level and logs usernames.
-        EnvFilter::new("info,librespot=warn,librespot_core=warn,librespot_playback=warn")
+        EnvFilter::new("info,librespot=warn,librespot_core=warn")
     });
     let writer = RedactingMakeWriter {
         file: log_path.map(|p| Arc::new(Mutex::new(RotatingFile::open(p)))),
@@ -260,17 +260,7 @@ pub fn init(log_path: Option<&Path>) {
         .with_writer(writer)
         .with_ansi(false)
         .with_filter(filter);
-    // Sees librespot's warnings/errors whatever RUST_LOG says, so the app
-    // can tell *why* a track was unavailable (net::audio_diag).
-    let diag = crate::net::audio_diag::DiagLayer.with_filter(
-        tracing_subscriber::filter::Targets::new()
-            .with_target("librespot_core::audio_key", tracing::Level::ERROR)
-            .with_target("librespot_playback", tracing::Level::WARN),
-    );
-    let _ = tracing_subscriber::registry()
-        .with(fmt)
-        .with(diag)
-        .try_init();
+    let _ = tracing_subscriber::registry().with(fmt).try_init();
 }
 
 #[cfg(test)]

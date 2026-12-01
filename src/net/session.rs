@@ -1,19 +1,19 @@
-//! The librespot session: the one identity Ferrotune uses for playback,
-//! spclient, pathfinder and Spotify Connect.
+//! The librespot session: the one identity Ferrotune uses for login,
+//! metadata, spclient, pathfinder and the Spotify Connect controller. Audio
+//! is played by Spotify Soloist, never by this session.
 //!
 //! * First login: `Credentials::with_access_token(<browser login token>)`.
 //! * Afterwards: librespot's reusable credentials from the keyring
 //!   (`AUTHENTICATION_STORED_SPOTIFY_CREDENTIALS`), no browser.
 //! * No librespot `Cache` is created, so librespot never writes credentials
 //!   or audio to disk; we copy `session.auth_data()` into the keyring.
-//! * When enabled, the session is opened through `librespot-connect`'s
-//!   `Spirc`, which registers the device with Spotify's connect-state service
-//!   over the session's dealer connection. No zeroconf/mDNS discovery and no
-//!   extra credentials are involved: the phone sees the device because it is
-//!   logged into the same account.
+//! * The dealer connection is opened without registering a playable device
+//!   (the way the web player observes Connect), so the controller sees the
+//!   user's devices. No zeroconf/mDNS discovery and no extra credentials are
+//!   involved.
 
 use std::fmt;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -84,16 +84,6 @@ impl SessionCredentials {
     }
 }
 
-/// Options for the Spotify Connect device.
-#[derive(Debug, Clone)]
-pub struct ConnectOptions {
-    pub name: String,
-    pub bitrate: super::playback::BitrateKey,
-    pub normalisation: bool,
-    /// 0.0..=1.0
-    pub initial_volume: f32,
-}
-
 #[derive(Debug, Clone)]
 pub struct SessionOptions {
     pub client_id: String,
@@ -101,47 +91,26 @@ pub struct SessionOptions {
     pub device_id: Option<String>,
     /// Connect autoplay (continue with similar songs when a context ends).
     pub autoplay: bool,
-    pub connect: Option<ConnectOptions>,
-    /// Without a Connect device (Spotify Soloist plays instead), still open
-    /// the dealer connection so the Connect controller sees the devices.
-    pub controller: bool,
-}
-
-/// The Spotify Connect device: `Spirc` plus its own player.
-pub struct ConnectDevice {
-    pub spirc: librespot_connect::Spirc,
-    events: Mutex<Option<librespot_playback::player::PlayerEventChannel>>,
-}
-
-impl ConnectDevice {
-    /// The Connect player's event stream (taken once by the engine).
-    pub fn take_events(&self) -> Option<librespot_playback::player::PlayerEventChannel> {
-        self.events.lock().ok()?.take()
-    }
 }
 
 /// librespot session handle (cheap to clone).
 #[derive(Clone)]
 pub struct SpotifySession {
     pub session: librespot_core::Session,
-    pub connect: Option<Arc<ConnectDevice>>,
-    /// The dealer runs (through Spirc, or as a controller only).
+    /// The dealer connection for the Connect controller is open.
     pub dealer: bool,
 }
 
 impl fmt::Debug for SpotifySession {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SpotifySession")
-            .field("connect", &self.connect.is_some())
+            .field("dealer", &self.dealer)
             .finish()
     }
 }
 
 impl SpotifySession {
     pub fn shutdown(&self) {
-        if let Some(c) = &self.connect {
-            let _ = c.spirc.shutdown();
-        }
         self.session.shutdown();
     }
 }
@@ -214,43 +183,6 @@ fn map_connect_error(e: &librespot_core::Error, stored: bool) -> Error {
         }
         _ => Error::auth(format!("Spotify login failed: {e}")),
     }
-}
-
-async fn start_connect(
-    session: librespot_core::Session,
-    credentials: Credentials,
-    opts: &ConnectOptions,
-) -> std::result::Result<ConnectDevice, librespot_core::Error> {
-    use librespot_connect::{ConnectConfig, Spirc};
-    use librespot_core::config::DeviceType;
-    use librespot_playback::audio_backend;
-    use librespot_playback::config::AudioFormat;
-    use librespot_playback::mixer::softmixer::SoftMixer;
-    use librespot_playback::mixer::{Mixer, MixerConfig};
-    use librespot_playback::player::Player;
-
-    let mixer = Arc::new(SoftMixer::open(MixerConfig::default())?);
-    let backend = audio_backend::find(None)
-        .ok_or_else(|| librespot_core::Error::unavailable("no audio backend"))?;
-    let player = Player::new(
-        super::playback::player_config(opts.bitrate, opts.normalisation),
-        session.clone(),
-        mixer.get_soft_volume(),
-        move || backend(None, AudioFormat::default()),
-    );
-    let events = player.get_player_event_channel();
-    let config = ConnectConfig {
-        name: opts.name.clone(),
-        device_type: DeviceType::Computer,
-        initial_volume: super::playback::volume_to_u16(opts.initial_volume),
-        ..ConnectConfig::default()
-    };
-    let (spirc, task) = Spirc::new(config, session, credentials, player, mixer).await?;
-    tokio::spawn(task);
-    Ok(ConnectDevice {
-        spirc,
-        events: Mutex::new(Some(events)),
-    })
 }
 
 /// Open the dealer websocket without registering a playable device, the
@@ -404,7 +336,7 @@ async fn pre_authenticate(
     Err(last_err.unwrap_or_else(|| Error::Net("all access points failed".into())))
 }
 
-/// Open the session (and the Connect device when enabled). Returns fresh
+/// Open the session and its controller dealer. Returns fresh
 /// reusable credentials for the keyring.
 pub async fn connect(
     creds: SessionCredentials,
@@ -459,54 +391,17 @@ pub async fn connect(
     } else {
         creds.into_librespot()?
     };
-    let mut device = None;
-    let mut session = librespot_core::Session::new(config.clone(), None);
-    if let Some(c) = &opts.connect {
-        // Spirc opens the session itself after registering its listeners.
-        match start_connect(session.clone(), credentials.clone(), c).await {
-            Ok(d) => device = Some(Arc::new(d)),
-            Err(e) => {
-                let failure = classify_login_failure(&e.error.to_string());
-                // "Premium required" from Connect may just mean the AP
-                // blocks third-party Connect registrations — the plain
-                // session (no Spirc device) can still work, and the DPoP
-                // credential upgrade that runs after the first token fetch
-                // may fix it for the next session.
-                let fatal = matches!(
-                    failure,
-                    Some(LoginFailure::BadCredentials | LoginFailure::Other)
-                );
-                if fatal {
-                    return Err(map_connect_error(&e, stored));
-                }
-                tracing::warn!(error = %e, "Spotify Connect unavailable; continuing without it");
-                session.shutdown();
-                session = librespot_core::Session::new(config, None);
-            }
-        }
-    }
-    let mut dealer = device.is_some();
-    if device.is_none() {
-        session
-            .connect(credentials, false)
-            .await
-            .map_err(|e| map_connect_error(&e, stored))?;
-        if opts.controller {
-            dealer = start_controller_dealer(&session).await;
-        }
-    }
+    let session = librespot_core::Session::new(config, None);
+    session
+        .connect(credentials, false)
+        .await
+        .map_err(|e| map_connect_error(&e, stored))?;
+    let dealer = start_controller_dealer(&session).await;
     let creds = StoredCredentials {
         username: session.username(),
         auth_data: B64.encode(session.auth_data()),
     };
-    Ok((
-        SpotifySession {
-            session,
-            connect: device,
-            dealer,
-        },
-        creds,
-    ))
+    Ok((SpotifySession { session, dealer }, creds))
 }
 
 /// [`SessionAuth`] over a live librespot session. The session can be swapped

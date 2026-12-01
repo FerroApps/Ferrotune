@@ -3,8 +3,8 @@
 ## Overview
 Native Rust Spotify desktop client (unofficial, Premium only). iced 0.14 UI
 recreating the official dark look. One librespot 0.8 session (desktop client
-id, zero-config browser login) drives audio, Spotify Connect and the internal
-spclient/pathfinder APIs; no public Web API. MPRIS on Linux; SQLite cache.
+id, zero-config browser login) drives login, metadata, the Spotify Connect
+controller and the internal spclient/pathfinder APIs; Spotify Soloist plays the audio; no public Web API. MPRIS on Linux; SQLite cache.
 
 ## Commands
 - `cargo build --release` / `cargo run -- --mock`
@@ -52,7 +52,6 @@ ubuntu-22.04, and creates GitHub Release `v<Cargo version>` with `ferrotune-v<ve
   `net/pathfinder.rs`; refresh steps in docs/protocol.md.
 - Paging uses raw entry counts (`Page::raw_len`), since episodes/null items
   are dropped during conversion.
-- librespot rodio backend needs ALSA dev libs on Linux.
 - Right-click needs `ui/context_area.rs` (`mouse_area` has no window position).
   `update_ui` closes the context menu on every `Ui` except the exempt list at
   its top: add new passive events (hover, scroll, resize) there.
@@ -62,9 +61,10 @@ ubuntu-22.04, and creates GitHub Release `v<Cargo version>` with `ferrotune-v<ve
   (its `tokio` feature switches zbus to tokio and breaks keyring's blocking
   connect). Hiding closes the window (`iced::daemon`); never hide without a
   registered StatusNotifierWatcher.
-- librespot's `Unavailable` has no reason: `net/audio_diag.rs` reads it from
-  librespot's log. Audio key code 1 = Spotify denies local playback for the
-  account (librespot #1649); play through Connect, never bypass it.
+- `PlaybackEvent::Unavailable` / `UnavailableReason` (`net/playback.rs`) are
+  only produced by the mock engine now; the app-side handling stays. Audio
+  key code 1 = Spotify denies librespot playback (librespot #1649); Soloist
+  is the answer, never bypass it.
 - Spotify Soloist (`net/soloist/`) is the only audio engine (librespot is
   for login, metadata and the Connect controller; `--mock` keeps a
   simulated local engine): downloaded from Spotify's CDN on first use, NEVER bundled or
@@ -73,7 +73,7 @@ ubuntu-22.04, and creates GitHub Release `v<Cargo version>` with `ferrotune-v<ve
   (1.3.10 has no env var for it); never log argv unredacted. Always pass
   `--cache-size` (Soloist's default cache is unlimited).
   No Spirc and no local librespot player: the Connect controller opens its
-  own dealer (`SessionOptions::controller`).
+  own dealer (`net/session.rs`).
 - In-app updater (`src/update/`, glue `app/updates.rs`, views `ui/update.rs`):
   repo `FerroApps/Ferrotune`. Only an install.sh install (marker
   `installed-version`) self-updates; cargo installs get the command, anything

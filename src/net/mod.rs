@@ -1,13 +1,14 @@
 //! Protocol clients. Everything goes through the librespot session, the way
 //! the official desktop client talks to Spotify:
-//! * `session` — login, reusable credentials, Spotify Connect device;
+//! * `session` — login, reusable credentials, the Connect controller's dealer;
 //! * `client` + `tokens` — authenticated HTTP to spclient/pathfinder;
 //! * `spclient`, `pathfinder` — the backends behind the `backend` traits;
-//! * `playback` — librespot players; `images` — cover art CDN; `mpris`.
+//! * `playback` — the playback engine channel (Connect controller loop,
+//!   mock engine); `soloist` — the audio engine; `images` — cover art CDN;
+//!   `mpris`.
 //!
 //! Never touches UI types. The public Web API (api.spotify.com) is not used.
 
-pub mod audio_diag;
 pub mod backend;
 pub mod client;
 pub mod client_token;

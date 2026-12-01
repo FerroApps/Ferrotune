@@ -1,6 +1,6 @@
 //! Spotify Soloist: Spotify's official headless Spotify Connect player,
-//! used as Ferrotune's local audio engine when librespot cannot decrypt
-//! audio for the account (audio key code 1, librespot #1649).
+//! the only audio engine of Ferrotune (librespot is for login, metadata and
+//! the Connect controller).
 //!
 //! * `install` downloads the official build from Spotify's CDN on first
 //!   use (never bundled) and keeps it updated before it expires;
