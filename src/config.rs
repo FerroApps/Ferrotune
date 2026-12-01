@@ -47,10 +47,9 @@ pub const SCOPES: &[&str] = &[
     "user-top-read",
 ];
 
-/// The client id the official desktop client (and librespot) uses. Taken
-/// from librespot's own `SessionConfig` so we never hard-code it.
+/// The client id the official desktop client (and librespot) uses.
 pub fn desktop_client_id() -> String {
-    librespot_core::SessionConfig::default().client_id
+    spotify_protocol::version::CLIENT_ID.to_owned()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
@@ -72,18 +71,6 @@ pub enum Bitrate {
     High,
 }
 
-/// Which program plays audio on this computer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AudioEngine {
-    /// librespot inside Ferrotune.
-    #[default]
-    Builtin,
-    /// Spotify Soloist, Spotify's official headless player (a separate
-    /// process, downloaded from Spotify on first use).
-    Soloist,
-}
-
 /// Values that may be set in `config.json`. All optional.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -100,7 +87,6 @@ pub struct FileConfig {
     pub device_name: Option<String>,
     /// Play on this computer when Spotify allows it (default true).
     pub play_local: Option<bool>,
-    pub engine: Option<AudioEngine>,
     /// PipeWire node for Spotify Soloist (empty = default output).
     pub soloist_output: Option<String>,
     /// Spotify Soloist audio cache in MB (default 500, at least 100).
@@ -125,7 +111,6 @@ pub struct Settings {
     pub theme: ThemeChoice,
     pub play_local: bool,
     pub connect: bool,
-    pub engine: AudioEngine,
     /// PipeWire node name or id for Spotify Soloist; empty = default.
     pub soloist_output: String,
     /// Spotify Soloist `--cache-size` in MB (never unlimited).
@@ -149,7 +134,6 @@ impl Default for Settings {
             theme: ThemeChoice::Dark,
             play_local: true,
             connect: true,
-            engine: AudioEngine::Builtin,
             soloist_output: String::new(),
             soloist_cache_mb: crate::net::soloist::process::DEFAULT_CACHE_MB,
             close_to_tray: true,
@@ -178,7 +162,6 @@ impl Settings {
             m.insert("theme".into(), v(serde_json::to_value(self.theme)));
             m.insert("play_local".into(), self.play_local.into());
             m.insert("connect".into(), self.connect.into());
-            m.insert("engine".into(), v(serde_json::to_value(self.engine)));
             m.insert("soloist_output".into(), self.soloist_output.clone().into());
             m.insert("soloist_cache_mb".into(), self.soloist_cache_mb.into());
             m.insert("close_to_tray".into(), self.close_to_tray.into());
@@ -272,7 +255,6 @@ impl Config {
             theme,
             play_local: file.play_local.unwrap_or(true),
             connect: env.connect.or(file.connect).unwrap_or(true),
-            engine: file.engine.unwrap_or_default(),
             soloist_output: file
                 .soloist_output
                 .clone()
@@ -576,7 +558,6 @@ mod tests {
             theme: ThemeChoice::Dark,
             play_local: false,
             connect: true,
-            engine: AudioEngine::Soloist,
             soloist_output: "alsa_output.usb".into(),
             soloist_cache_mb: 1000,
             close_to_tray: false,
@@ -592,7 +573,6 @@ mod tests {
         assert_eq!(c.device_name, "Desk");
         let raw = std::fs::read_to_string(&path).unwrap();
         assert!(raw.contains("\"bitrate\": \"320\""), "{raw}");
-        assert!(raw.contains("\"engine\": \"soloist\""), "{raw}");
         // Garbage files are replaced, not fatal.
         std::fs::write(&path, "not json").unwrap();
         s.save(&path).unwrap();

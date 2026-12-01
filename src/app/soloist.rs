@@ -1,11 +1,9 @@
-//! Spotify Soloist as the local audio engine: setup flow, status, and
-//! routing playback to it.
+//! Spotify Soloist, the only audio engine: setup flow, status, and routing
+//! playback to it.
 //!
-//! When the user turns it on (Settings > Playback, or the setup card that
-//! appears when Spotify refuses librespot's audio key), Ferrotune keeps its
-//! librespot session for login, metadata, browse and the Connect
-//! controller, but stops announcing its own Connect device and stops the
-//! local librespot player. Audio comes from the Soloist daemon instead:
+//! The librespot session is kept for login, metadata, browse and the
+//! Connect controller only; it never plays audio or announces a Connect
+//! device. Audio comes from the Soloist daemon:
 //!
 //! * transport, seek, volume, shuffle, repeat and "Add to queue" go to
 //!   Soloist's WebSocket API;
@@ -20,7 +18,6 @@ use iced::Task;
 use super::state::{PlayStatus, Playback, Repeat};
 use super::{App, Done, Message, RemoteKind, RemotePlayback, remote_track};
 use crate::auth::secrets::{KEY_SOLOIST, Secret, normalize_api_key};
-use crate::config::AudioEngine;
 use crate::net::connect_ctl::{ConnectOp, ControlCommand};
 use crate::net::soloist::protocol::{self, Command, Event, RepeatMode};
 use crate::net::soloist::{BuildView, Control, EngineStatus, SoloistEvent, SoloistHandle};
@@ -73,8 +70,6 @@ pub enum SoloistUi {
     KeyInput(Secret),
     SaveKey,
     ReplaceKey,
-    /// Settings switch: use Soloist (`true`) or the built-in player.
-    Enable(bool),
     UpdateNow,
     Repair,
     Output(String),
@@ -82,20 +77,19 @@ pub enum SoloistUi {
 }
 
 /// What a Soloist status means for the setup card.
-pub fn card_needed(engine: AudioEngine, status: &EngineStatus, open: bool) -> bool {
+pub fn card_needed(on: bool, status: &EngineStatus, open: bool) -> bool {
     if open {
         return true;
     }
-    engine == AudioEngine::Soloist
-        && matches!(
-            status,
-            EngineStatus::NeedsKey
-                | EngineStatus::NeedsPairing
-                | EngineStatus::Pairing
-                | EngineStatus::Expired
-                | EngineStatus::Unsupported
-                | EngineStatus::Error(_)
-        )
+    on && matches!(
+        status,
+        EngineStatus::NeedsKey
+            | EngineStatus::NeedsPairing
+            | EngineStatus::Pairing
+            | EngineStatus::Expired
+            | EngineStatus::Unsupported
+            | EngineStatus::Error(_)
+    )
 }
 
 fn play_status(s: protocol::Status) -> PlayStatus {
@@ -193,15 +187,11 @@ fn with_target(op: ConnectOp, id: String) -> ConnectOp {
 
 impl App {
     pub fn soloist_enabled(&self) -> bool {
-        self.settings.engine == AudioEngine::Soloist
+        self.soloist_on
     }
 
     pub fn soloist_card(&self) -> bool {
-        card_needed(
-            self.settings.engine,
-            &self.soloist.status,
-            self.soloist.card,
-        )
+        card_needed(self.soloist_on, &self.soloist.status, self.soloist.card)
     }
 
     /// The Soloist device as `(id, name)` once it is ready. The id is the
@@ -335,73 +325,22 @@ impl App {
         self.soloist_configure();
     }
 
-    pub(super) fn on_soloist_key_saved(
-        &mut self,
-        r: crate::error::Result<Secret>,
-    ) -> Task<Message> {
+    pub(super) fn on_soloist_key_saved(&mut self, r: crate::error::Result<Secret>) {
         match r {
             Ok(key) => {
                 self.soloist.key = Some(Some(key));
                 self.soloist.key_input = None;
                 self.soloist.editing_key = false;
-                if self.soloist_enabled() {
-                    self.soloist_configure();
-                    Task::none()
-                } else {
-                    self.switch_engine(AudioEngine::Soloist)
-                }
+                self.soloist_configure();
             }
-            Err(e) => {
-                self.show_toast(e.user_message());
-                Task::none()
-            }
+            Err(e) => self.show_toast(e.user_message()),
         }
-    }
-
-    /// Switch between the built-in player and Soloist: the engine and the
-    /// session are rebuilt (with or without our own Connect device).
-    pub(super) fn switch_engine(&mut self, engine: AudioEngine) -> Task<Message> {
-        if self.settings.engine == engine {
-            return Task::none();
-        }
-        self.settings.engine = engine;
-        if engine == AudioEngine::Builtin {
-            if let Some(h) = self.soloist.handle.take() {
-                h.send(Control::Shutdown);
-            }
-            self.soloist.status = EngineStatus::Off;
-            self.soloist.ws = false;
-            self.soloist.card = false;
-            if self.soloist_playing_here_any() {
-                self.remote = None;
-            }
-        } else {
-            self.soloist.card = true;
-            self.local_denied = false;
-            self.playback_block = None;
-            if self.playback.is_playing() {
-                self.engine_send(crate::net::playback::PlaybackCommand::Pause);
-            }
-        }
-        self.engine_kind = super::engine_kind(self.is_mock(), &self.settings);
-        self.engine = None;
-        let mut tasks = vec![self.save_settings()];
-        // A new session announces (or no longer announces) our own
-        // Connect device, so there is never a second "Ferrotune".
-        if !self.is_mock()
-            && let Some(s) = self.session.take()
-        {
-            s.shutdown();
-            tasks.push(self.connect_audio_task());
-        }
-        Task::batch(tasks)
     }
 
     /// Mock state for `--screenshot soloist` / `soloist-settings`.
     pub(super) fn soloist_screenshot(&mut self, enabled: bool) {
+        self.soloist_on = true;
         if enabled {
-            self.settings.engine = AudioEngine::Soloist;
-            self.engine_kind = super::engine_kind(true, &self.settings);
             self.soloist.key = Some(Some(Secret::new("mock-soloist-key")));
         } else {
             self.soloist.key = Some(None);
@@ -470,20 +409,6 @@ impl App {
             SoloistUi::ReplaceKey => {
                 self.soloist.editing_key = true;
                 self.soloist.card = true;
-                Task::none()
-            }
-            SoloistUi::Enable(on) => {
-                if !on {
-                    return self.switch_engine(AudioEngine::Builtin);
-                }
-                if self.soloist.has_key() {
-                    return self.switch_engine(AudioEngine::Soloist);
-                }
-                // The key comes first; saving it switches the engine.
-                self.soloist.card = true;
-                if self.soloist.key.is_none() {
-                    return self.soloist_load_key();
-                }
                 Task::none()
             }
             SoloistUi::UpdateNow => {
@@ -786,18 +711,13 @@ mod tests {
 
     #[test]
     fn card_shows_when_the_engine_needs_the_user() {
-        use AudioEngine::*;
-        assert!(card_needed(Builtin, &EngineStatus::Off, true));
-        assert!(!card_needed(Builtin, &EngineStatus::NeedsKey, false));
-        assert!(card_needed(Soloist, &EngineStatus::NeedsKey, false));
-        assert!(card_needed(Soloist, &EngineStatus::NeedsPairing, false));
-        assert!(!card_needed(Soloist, &EngineStatus::Ready, false));
-        assert!(!card_needed(Soloist, &EngineStatus::Installing, false));
-        assert!(card_needed(
-            Soloist,
-            &EngineStatus::Error("x".into()),
-            false
-        ));
+        assert!(card_needed(false, &EngineStatus::Off, true));
+        assert!(!card_needed(false, &EngineStatus::NeedsKey, false));
+        assert!(card_needed(true, &EngineStatus::NeedsKey, false));
+        assert!(card_needed(true, &EngineStatus::NeedsPairing, false));
+        assert!(!card_needed(true, &EngineStatus::Ready, false));
+        assert!(!card_needed(true, &EngineStatus::Installing, false));
+        assert!(card_needed(true, &EngineStatus::Error("x".into()), false));
     }
 
     #[test]

@@ -65,14 +65,15 @@ ubuntu-22.04, and creates GitHub Release `v<Cargo version>` with `ferrotune-v<ve
 - librespot's `Unavailable` has no reason: `net/audio_diag.rs` reads it from
   librespot's log. Audio key code 1 = Spotify denies local playback for the
   account (librespot #1649); play through Connect, never bypass it.
-- Spotify Soloist (`net/soloist/`) is the local engine when librespot's key
-  is refused: downloaded from Spotify's CDN on first use, NEVER bundled or
+- Spotify Soloist (`net/soloist/`) is the only audio engine (librespot is
+  for login, metadata and the Connect controller; `--mock` keeps a
+  simulated local engine): downloaded from Spotify's CDN on first use, NEVER bundled or
   committed (Spotify forbids redistribution). Its API key lives only in the
   keyring (`KEY_SOLOIST`) and reaches the child only via `--api-key`
   (1.3.10 has no env var for it); never log argv unredacted. Always pass
   `--cache-size` (Soloist's default cache is unlimited).
-  With `engine = soloist`, no Spirc and no local librespot player: the
-  Connect controller opens its own dealer (`SessionOptions::controller`).
+  No Spirc and no local librespot player: the Connect controller opens its
+  own dealer (`SessionOptions::controller`).
 - In-app updater (`src/update/`, glue `app/updates.rs`, views `ui/update.rs`):
   repo `FerroApps/Ferrotune`. Only an install.sh install (marker
   `installed-version`) self-updates; cargo installs get the command, anything
