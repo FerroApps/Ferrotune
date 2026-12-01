@@ -20,9 +20,12 @@ now-playing bar).
 > [Inter](https://rsms.me/inter/) (SIL OFL 1.1), [Lucide](https://lucide.dev)
 > icons (ISC) and its own icon. "Spotify" is a trademark of Spotify AB.
 
-**Spotify Premium is required.** Audio is streamed with
-[librespot](https://github.com/librespot-org/librespot), which only works for
-Premium accounts.
+**Spotify Premium is required.** Audio is played by
+[Spotify Soloist](https://developer.spotify.com/documentation/soloist),
+Spotify's official headless player, which only works for Premium accounts
+(see "Playing audio on this computer" below). The library, search and Spotify
+Connect control use a [librespot](https://github.com/librespot-org/librespot)
+session.
 
 ## Install / update
 
@@ -83,7 +86,6 @@ Releases are verified by checksum but not signed yet.
 - **Playlist editing:** create (the + in Your Library), rename, delete, add,
   remove and drag to reorder tracks in your own playlists. Changes show at
   once and are undone if Spotify refuses them.
-- Gapless playback: the next track is preloaded before the current one ends.
 - MPRIS (`org.mpris.MediaPlayer2` + `.Player`) on Linux, so KDE media keys and
   the Plasma media widget work.
 - SQLite cache: the first frame is drawn from cached data without network,
@@ -136,20 +138,18 @@ Behind the scenes:
 
 ## Playing audio on this computer: Spotify Soloist
 
-For some (mostly newer) accounts Spotify refuses the audio keys that
-librespot uses ("error audio key 0 1", librespot issue #1649). No
-client-side fix exists. For those accounts Ferrotune plays through
+Ferrotune plays audio through
 **[Spotify Soloist](https://developer.spotify.com/documentation/soloist)**,
 Spotify's official headless Spotify Connect player, which decrypts audio
-itself. Ferrotune keeps doing everything else (library, search, Home,
-lyrics, the device picker) and drives Soloist like the official app drives a
-speaker.
+itself (Spotify refuses the audio keys that librespot uses for newer accounts,
+librespot issue #1649, and no client-side fix exists). Ferrotune does
+everything else (library, search, Home, lyrics, the device picker) and drives
+Soloist like the official app drives a speaker.
 
 Setup, once:
 
-1. Ferrotune shows a card ("Play music on this computer") when Spotify
-   refuses local playback, or turn on **Settings → Playback → Play with
-   Spotify Soloist**.
+1. Ferrotune shows a card ("Play music on this computer") until Soloist is
+   set up; **Settings → Playback** has its status and options.
 2. Click **Get API key**. Your browser opens the
    [Spotify Soloist API Key](https://developer.spotify.com/dashboard/soloist)
    page of Spotify for Developers. Log in, accept the terms if asked and
@@ -179,13 +179,13 @@ Good to know:
 - Soloist needs PipeWire or PulseAudio on Linux, and the phone must be on the
   same network for the one-time pairing.
 - Builds exist for Linux x86_64 / arm64 / armv7 and Apple Silicon macOS.
-- While Soloist is on, Ferrotune does not announce its own Connect device,
-  so your phone sees one "Ferrotune" device: Soloist.
+- Ferrotune does not announce a Connect device of its own, so your phone sees
+  one "Ferrotune" device: Soloist.
 
 ## Build and run
 
 Requirements: Rust stable (edition 2024), and on Linux the dev packages
-`pkg-config libdbus-1-dev libasound2-dev libxkbcommon-dev libwayland-dev`.
+`pkg-config libdbus-1-dev libxkbcommon-dev libwayland-dev`.
 A Secret Service provider (KWallet or GNOME Keyring) must be running.
 
 ```sh
@@ -229,13 +229,12 @@ tray is Linux only for now; Windows and macOS are not implemented.
 Nothing is required. `~/.config/ferrotune/config.json` may contain:
 
 ```json
-{ "bitrate": "320", "theme": "dark", "connect": true }
+{ "theme": "dark", "device_name": "Desk" }
 ```
 
 | Setting | Env var | Default |
 |---|---|---|
-| Audio quality (`96`/`160`/`320`) | — | `160` |
-| Spotify Connect device | `FERROTUNE_CONNECT=0` disables | on |
+| Connect device name | — | `Ferrotune on <host>` |
 | Theme | `FERRO_THEME` (`dark`/`light`) | `dark` |
 | Login redirect port | `FERROTUNE_REDIRECT_PORT` | `8898` |
 | Startup timing | `FERRO_TRACE_STARTUP=1` | off |

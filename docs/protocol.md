@@ -183,8 +183,8 @@ Bodies are built from `librespot-protocol`'s `playlist4_external` messages
   a caller that goes away (screen closed) never leaves a request or its
   concurrency permit parked.
 - **5xx:** one retry after 500 ms. **401:** one single-flight token refresh.
-- **Now playing** is driven only by librespot player events. Nothing polls
-  Spotify for playback state.
+- **Now playing** is driven by Soloist's WebSocket events and Connect cluster
+  pushes. Nothing polls Spotify for playback state.
 - Internal APIs have server-side limits too. None of this guarantees
   that requests will not be limited.
 
@@ -222,35 +222,33 @@ or null `data` is never cached.
    update `parse_search` / `parse_home` and the fixtures
    `tests/fixtures/pathfinder_*.json`.
 
-## 3. Audio: librespot (`src/net/playback.rs`)
+## 3. Playback engine channel (`src/net/playback.rs`)
+
+Audio is played by Spotify Soloist (§3c); librespot never plays. What
+`net/playback.rs` keeps is the engine channel the app talks to.
 
 - The session from §1 (`net/session.rs`). No librespot `Cache` is created,
   so librespot never writes credentials or audio to disk. After a reconnect
   the backends are re-bound to the new session (`Backend::rebind`).
-- `librespot-playback` `Player` with the `SoftMixer` (volume 0..1 →
-  0..65535) and the **rodio** backend (ALSA on Linux, CoreAudio on macOS,
-  WASAPI on Windows). TLS via rustls + webpki roots (no OpenSSL).
-- Bitrate 96/160/320 from config; `position_update_interval = 1 s`.
-- The engine runs as a tokio task fed by a command channel
-  (`Load/Play/Pause/Seek/SetVolume/Stop/Attach`) and emits
-  `PlaybackEvent`s that the app turns into state. Events for a URI other than
-  the current track are ignored (stale end-of-track after a skip).
+  TLS via rustls + webpki roots (no OpenSSL).
+- The real engine (`EngineKind::Controller`) is a tokio task fed by a command
+  channel. On `Attach(session)` it starts the Connect observer (§3 controller
+  below); `RefreshDevices` re-reads the devices; every other command is a
+  no-op, because Soloist is controlled elsewhere (`app/soloist.rs`). It emits
+  `Cluster` events and `SessionLost`.
 - The queue (order, shuffle, repeat, "Next in queue") lives in the app
-  (`app/state.rs::Queue`); librespot only plays single tracks. Gapless
-  playback: when librespot reports `TimeToPreloadNextTrack`, the app sends
-  `Preload` for `Queue::peek_next()` (not for repeat-one or a shuffle round
-  that would be reshuffled), and the following `Load` uses the preloaded data.
+  (`app/state.rs::Queue`).
 - Audio session failures retry with exponential backoff (1 s → 60 s).
-- A dead session (`Session::is_invalid()`, `Player::is_invalid()` or a closed
-  player channel, checked every 2 s) emits `SessionLost`: the app pauses at
-  the current position, reconnects, and reloads the track on play instead
-  of skipping "unavailable" tracks.
-- `--mock` uses `MockEngine`, a simulated clock with the same events.
+- A dead session (`Session::is_invalid()`, checked every 2 s) emits
+  `SessionLost`: the app pauses at the current position, reconnects, and
+  reloads the track on play instead of skipping "unavailable" tracks.
+- `--mock` uses `MockEngine`, a simulated local engine (clock, same events);
+  tests use it too.
 
 ### Spotify Connect controller (`net/connect_ctl.rs`)
 
 - The engine starts an observer per session once the dealer has a
-  connection id (i.e. Spotify Connect is enabled): one `PUT` as a hidden
+  connection id (the session opens the dealer itself): one `PUT` as a hidden
   observer device `hobs_<device id>` (type `OBSERVER`, `can_be_player`
   false, `hidden` true, reason `PICKER_OPENED`) returns the cluster, and
   dealer pushes on `hm://connect-state/v1/cluster` keep it current. Opening
@@ -262,63 +260,41 @@ or null `data` is never cached.
 - While another device is active, the player bar, seek bar, volume, shuffle,
   repeat and MPRIS show and control it (`pause`, `resume`, `skip_next`,
   `skip_prev`, `seek_to`, `set_shuffling_context`, `set_options`, volume
-  `PUT`), with optimistic updates corrected by the next cluster push. The
-  local player pauses when another device starts playing.
+  `PUT`), with optimistic updates corrected by the next cluster push.
 - **Unverified against the live service:** the observer registration and
   command shapes follow what the web player sends and librespot's own
   connect-state code; no real account was available here.
 
-## 3a. Spotify Connect (`net/session.rs`, `net/playback.rs`)
+## 3a. Session and Connect identity (`net/session.rs`)
 
-- `librespot-connect` 0.8 `Spirc` registers the device **"Ferrotune on
-  &lt;hostname&gt;"** (type Computer) with Spotify's connect-state service
-  over the session's dealer websocket. This is session-based Connect: no
-  zeroconf/mDNS discovery and no extra credentials. Phones and other clients
-  logged into the same account see the device. `FERROTUNE_CONNECT=0` or
-  `"connect": false` disables it.
-- `Spirc::new` opens the session itself, after registering its listeners. If
-  Connect fails for any reason other than bad credentials, Ferrotune logs a
-  warning and opens a plain session without it.
-- The Connect device has its own librespot `Player` and soft mixer. When
-  another device casts to Ferrotune, the engine pauses the local queue's
-  player, and the app shows the cast track ("Playing via Spotify Connect") in
-  the player bar and MPRIS. Transport controls, seek and volume are sent to
-  `Spirc` (`play/pause/next/prev/set_position_ms/set_volume`). Starting
-  anything locally calls `Spirc::disconnect(true)`, which takes playback back.
+- Ferrotune does **not** register a Connect device through librespot (no
+  `Spirc`). The only device named "Ferrotune on <hostname>" in a picker is
+  Soloist (§3c). The session opens the dealer websocket itself, without a
+  device, for the controller.
 - **Device id:** a random 40-hex id is created once and stored in the cache
   database (`kv.device_id`). It is reused by every session, so the phone does
   not list a new "Ferrotune" after each restart.
-- **Two audio streams:** the Connect device has its own `Player`, because
-  `Spirc` treats every event of its player as its own and cannot share one
-  with the app's queue. Only one of them plays at a time: a cast pauses the
-  local player from its first `TrackChanged`/`Loading`/`Playing`. With
-  PipeWire or PulseAudio (the default on Plasma) both can hold the device. On
-  bare ALSA hardware without dmix, which allows one opener only, the second
-  stream may fail to open until the first is released (unverified).
 - **Login failures:** librespot reports every access-point refusal as
   `PermissionDenied`. Only "Bad credentials" deletes the stored login.
   "Premium account required" keeps it and explains Premium, and
   TryAnotherAP / CouldNotValidateCredentials / ProtocolError are treated as
   temporary.
-- Not done yet: local playback is not published to connect-state, so other
-  devices do not see what Ferrotune plays locally, and Ferrotune cannot
-  control other devices (no device picker). `Spirc` does not expose the
-  device list; it needs a direct connect-state client.
 
 ## 3c. Spotify Soloist (`src/net/soloist/`, `src/app/soloist.rs`)
 
 [Spotify Soloist](https://developer.spotify.com/documentation/soloist) is
-Spotify's official headless Spotify Connect player. It does its own audio
-decryption, so it plays for accounts whose librespot audio keys are refused
-(§3, code 1). Ferrotune runs it as a child process and controls it; the
-librespot session stays for login, metadata, browse and the Connect
-controller.
+Spotify's official headless Spotify Connect player and the **only** audio
+engine of Ferrotune (librespot's own playback is not used: Spotify refuses
+its audio keys for newer accounts, librespot #1649). Ferrotune runs Soloist
+as a child process and controls it; the librespot session is for login,
+metadata, browse and the Connect controller.
 
 **Setup (one extra step the official app does not have).** Soloist needs a
 personal API key from the Spotify for Developers dashboard
 (`https://developer.spotify.com/dashboard/soloist`, Premium). The setup card
 opens that page and takes the pasted key. Keyring entry `soloist-api-key`;
-`config.json` only stores `"engine": "soloist"` and `"soloist_output"`.
+`config.json` stores `"soloist_output"` and `"soloist_cache_mb"` (old
+`"engine"` keys are ignored).
 
 **Install.** `https://soloist-builds.spotifycdn.com/soloist_release_<arch>.tar.gz`
 (`x86_64`, `arm64`, `arm32`, `osx_arm64`; Windows ships a .zip and is not
@@ -387,8 +363,8 @@ from `timestamp_ms` × `speed`), `volume_changed`, `options_changed`,
 `device_changed`, `queue_changed`, `command_result`, `error`. Unknown events
 and fields are ignored.
 
-**Routing.** With Soloist on, librespot runs no local player and announces
-no Connect device (one "Ferrotune" in every picker: Soloist). The Connect
+**Routing.** librespot runs no local player and announces no Connect device
+(one "Ferrotune" in every picker: Soloist). The Connect
 controller still needs a dealer connection id, so the session opens the
 dealer itself (`hm://pusher/v1/connections/`, no device registered). The
 Soloist device is the cluster device with our Connect name (until it shows
