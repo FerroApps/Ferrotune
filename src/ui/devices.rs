@@ -1,6 +1,7 @@
 //! Spotify Connect device picker ("Connect to a device") and the green
 //! "Playing on …" strip, laid out like the official desktop client.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{Space, button, column, container, mouse_area, row, stack};
 use iced::{Alignment, Length, Padding};
 
@@ -48,22 +49,24 @@ pub fn picker(app: &App) -> El<'_> {
     let local_active = remote.is_none() || soloist_here;
     let mut col = column![
         container(label(
-            "Current device",
+            tr("Current device"),
             M.font_md,
             p.text_primary,
             FONT_BOLD
         ))
         .padding(Padding::from([8, 12])),
         device_row(
-            "This computer".into(),
+            tr("This computer").into(),
             Some(if app.soloist_enabled() {
-                format!(
-                    "{} · Spotify Soloist ({})",
-                    app.settings_device_name(),
-                    app.soloist.status.label().to_lowercase()
+                trf(
+                    tr("{device} · Spotify Soloist ({status})"),
+                    &[
+                        ("device", &app.settings_device_name()),
+                        ("status", &app.soloist.status.label().to_lowercase()),
+                    ],
                 )
             } else if app.local_denied {
-                "Spotify does not allow playback here".into()
+                tr("Spotify does not allow playback here").into()
             } else {
                 app.settings_device_name()
             }),
@@ -73,7 +76,7 @@ pub fn picker(app: &App) -> El<'_> {
         ),
     ]
     .spacing(0);
-    // Soloist is "This computer", not another device.
+    // Soloist is tr("This computer"), not another device.
     let devices: Vec<_> = app
         .cluster
         .as_ref()
@@ -84,7 +87,7 @@ pub fn picker(app: &App) -> El<'_> {
         .collect();
     col = col.push(
         container(label(
-            "Select another device",
+            tr("Select another device"),
             M.font_sm,
             p.text_secondary,
             FONT_BOLD,
@@ -100,9 +103,9 @@ pub fn picker(app: &App) -> El<'_> {
         col = col.push(
             container(secondary(
                 if app.cluster.is_none() {
-                    "Looking for devices…"
+                    tr("Looking for devices…")
                 } else {
-                    "No other devices found. Open Spotify on your phone or computer."
+                    tr("No other devices found. Open Spotify on your phone or computer.")
                 },
                 M.font_sm,
             ))
@@ -113,7 +116,7 @@ pub fn picker(app: &App) -> El<'_> {
         let active = remote == Some(d.id.as_str());
         col = col.push(device_row(
             d.name.clone(),
-            active.then(|| "Playing".to_owned()),
+            active.then(|| tr("Playing").to_owned()),
             kind_icon(d.kind),
             active,
             Ui::PlayOn(Some((d.id.clone(), d.name.clone()))),
@@ -152,7 +155,7 @@ pub fn playing_on(app: &App) -> Option<El<'_>> {
             row![
                 icon(Icon::Speaker, 14.0, pal().accent_text),
                 label(
-                    format!("Playing on {name}"),
+                    trf(tr("Playing on {device}"), &[("device", &name)]),
                     M.font_sm,
                     pal().accent_text,
                     FONT_BOLD
@@ -180,7 +183,7 @@ pub fn block_banner(app: &App) -> Option<El<'_>> {
             let name = dev.1.clone();
             actions = actions.push(
                 button(label(
-                    format!("Play on {name}"),
+                    trf(tr("Play on {device}"), &[("device", &name)]),
                     M.font_sm,
                     pal().accent_text,
                     FONT_BOLD,
@@ -191,10 +194,15 @@ pub fn block_banner(app: &App) -> Option<El<'_>> {
             );
         }
         actions = actions.push(
-            button(label("Choose device", M.font_sm, p.text_primary, FONT_BOLD))
-                .padding(Padding::from([6, 14]))
-                .style(theme::pill_outline)
-                .on_press(ui(Ui::ToggleDevicePicker)),
+            button(label(
+                tr("Choose device"),
+                M.font_sm,
+                p.text_primary,
+                FONT_BOLD,
+            ))
+            .padding(Padding::from([6, 14]))
+            .style(theme::pill_outline)
+            .on_press(ui(Ui::ToggleDevicePicker)),
         );
     }
     actions = actions.push(

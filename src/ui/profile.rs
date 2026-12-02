@@ -1,6 +1,7 @@
 //! Profile page: round avatar header, followers / following and the
 //! user's public playlists (`user-profile-view`).
 
+use crate::i18n::{tr, trf};
 use iced::Color;
 
 use super::icons::Icon;
@@ -35,13 +36,13 @@ pub fn view<'a>(app: &'a App, user: &'a str) -> El<'a> {
         .unwrap_or_else(|| Color::from_rgb8(0x53, 0x53, 0x53));
     let mut parts = Vec::new();
     if let Some(n) = p.total_playlists.filter(|n| *n > 0) {
-        parts.push(format!("{n} Public Playlists"));
+        parts.push(trf(tr("{count} Public Playlists"), &[("count", &n)]));
     }
     if let Some(n) = p.followers {
-        parts.push(format!("{} Followers", format_count(n)));
+        parts.push(trf(tr("{count} Followers"), &[("count", &format_count(n))]));
     }
     if let Some(n) = p.following {
-        parts.push(format!("{} Following", format_count(n)));
+        parts.push(trf(tr("{count} Following"), &[("count", &format_count(n))]));
     }
     let meta: El<'_> = secondary(parts.join(" • "), M.font_sm).into();
     let cards: Vec<El<'_>> = p
@@ -51,7 +52,7 @@ pub fn view<'a>(app: &'a App, user: &'a str) -> El<'a> {
             playlist_card(
                 app,
                 pl,
-                format!("By {}", app.owner_label(&pl.owner)),
+                trf(tr("By {owner}"), &[("owner", &app.owner_label(&pl.owner))]),
                 ui(Ui::Navigate(Route::Playlist(pl.id.clone()))),
                 Some(app.playlist_target(pl)),
             )
@@ -60,14 +61,14 @@ pub fn view<'a>(app: &'a App, user: &'a str) -> El<'a> {
     let mut col = iced::widget::column![header(
         tint,
         art(app, &images, M.art_header, true, Icon::User),
-        "Profile",
+        tr("Profile"),
         p.name.clone(),
         None,
         meta,
     )];
     if !cards.is_empty() {
         col = col.push(
-            iced::widget::container(section("Public Playlists", wrap_grid(cards)))
+            iced::widget::container(section(tr("Public Playlists"), wrap_grid(cards)))
                 .padding(iced::Padding::from([16, 12])),
         );
     }

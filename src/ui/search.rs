@@ -1,5 +1,6 @@
 //! Search: browse tiles when empty, results grouped by type otherwise.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{button, column, container, row};
 use iced::{Alignment, Color, Length, Padding};
 
@@ -89,7 +90,7 @@ pub fn view(app: &App) -> El<'_> {
             })
             .collect();
         column![
-            bold("Browse all", M.font_xl),
+            bold(tr("Browse all"), M.font_xl),
             vspace(16.0),
             wrap_grid(tiles)
         ]
@@ -103,9 +104,9 @@ pub fn view(app: &App) -> El<'_> {
             },
             Some(r) if r.is_empty() => container(
                 column![
-                    bold(format!("No results found for \"{}\"", r.query), M.font_xl),
+                    bold(trf(tr("No results found for \"{query}\""), &[("query", &r.query)]), M.font_xl),
                     secondary(
-                        "Please make sure your words are spelled correctly, or use fewer keywords.",
+                        tr("Please make sure your words are spelled correctly, or use fewer keywords."),
                         M.font_md
                     ),
                 ]
@@ -118,11 +119,11 @@ pub fn view(app: &App) -> El<'_> {
             Some(r) => {
                 let f = s.filter;
                 let chips = row![
-                    filter_chip("All", SearchFilter::All, f),
-                    filter_chip("Songs", SearchFilter::Songs, f),
-                    filter_chip("Artists", SearchFilter::Artists, f),
-                    filter_chip("Albums", SearchFilter::Albums, f),
-                    filter_chip("Playlists", SearchFilter::Playlists, f),
+                    filter_chip(tr("All"), SearchFilter::All, f),
+                    filter_chip(tr("Songs"), SearchFilter::Songs, f),
+                    filter_chip(tr("Artists"), SearchFilter::Artists, f),
+                    filter_chip(tr("Albums"), SearchFilter::Albums, f),
+                    filter_chip(tr("Playlists"), SearchFilter::Playlists, f),
                 ]
                 .spacing(8);
                 let artists = || -> Vec<El<'_>> {
@@ -133,7 +134,7 @@ pub fn view(app: &App) -> El<'_> {
                                 app,
                                 &a.images,
                                 &a.name,
-                                "Artist".into(),
+                                tr("Artist").into(),
                                 true,
                                 Icon::User,
                                 ui(Ui::Navigate(Route::Artist(a.id.clone()))),
@@ -150,7 +151,7 @@ pub fn view(app: &App) -> El<'_> {
                                 app,
                                 &a.images,
                                 &a.name,
-                                format!("{} • {}", a.year(), a.artist_line()),
+                                trf(tr("{year} • {artists}"), &[("year", &a.year()), ("artists", &a.artist_line())]),
                                 false,
                                 Icon::Disc,
                                 ui(Ui::Navigate(Route::Album(a.id.clone()))),
@@ -166,7 +167,7 @@ pub fn view(app: &App) -> El<'_> {
                             super::widgets::playlist_card(
                                 app,
                                 p,
-                                format!("By {}", app.owner_label(&p.owner)),
+                                trf(tr("By {owner}"), &[("owner", &app.owner_label(&p.owner))]),
                                 ui(Ui::Navigate(Route::Playlist(p.id.clone()))),
                                 Some(app.playlist_target(p)),
                             )
@@ -187,7 +188,7 @@ pub fn view(app: &App) -> El<'_> {
                                 app,
                                 art(app, &a.images, 92.0, true, Icon::User),
                                 &a.name,
-                                "Artist".into(),
+                                tr("Artist").into(),
                                 ui(Ui::Navigate(Route::Artist(a.id.clone()))),
                                 Some(MenuTarget::artist(a)),
                             ))
@@ -197,7 +198,7 @@ pub fn view(app: &App) -> El<'_> {
                                     app,
                                     art(app, t.images(), 92.0, false, Icon::Music),
                                     &t.name,
-                                    format!("Song • {}", t.artist_line()),
+                                    trf(tr("Song • {artists}"), &[("artists", &t.artist_line())]),
                                     ui(Ui::PlayFrom(TrackSource::Search, Some(0))),
                                     Some(MenuTarget::track(t, None)),
                                 )
@@ -212,26 +213,26 @@ pub fn view(app: &App) -> El<'_> {
                         let mut top_row = row![].spacing(24);
                         if let Some(t) = top {
                             top_row = top_row.push(
-                                container(section("Top result", t)).width(Length::FillPortion(2)),
+                                container(section(tr("Top result"), t)).width(Length::FillPortion(2)),
                             );
                         }
                         top_row = top_row
-                            .push(container(section("Songs", songs)).width(Length::FillPortion(3)));
+                            .push(container(section(tr("Songs"), songs)).width(Length::FillPortion(3)));
                         col = col.push(top_row);
                         if !r.artists.is_empty() {
                             col = col
                                 .push(vspace(24.0))
-                                .push(section("Artists", card_row(artists())));
+                                .push(section(tr("Artists"), card_row(artists())));
                         }
                         if !r.albums.is_empty() {
                             col = col
                                 .push(vspace(24.0))
-                                .push(section("Albums", card_row(albums())));
+                                .push(section(tr("Albums"), card_row(albums())));
                         }
                         if !r.playlists.is_empty() {
                             col = col
                                 .push(vspace(24.0))
-                                .push(section("Playlists", card_row(playlists())));
+                                .push(section(tr("Playlists"), card_row(playlists())));
                         }
                     }
                     SearchFilter::Songs => {

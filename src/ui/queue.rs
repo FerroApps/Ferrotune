@@ -1,5 +1,6 @@
 //! Right-hand queue panel: now playing, next in queue, next from context.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{button, column, container, row, scrollable};
 use iced::{Alignment, Length, Padding};
 
@@ -38,7 +39,7 @@ pub fn view(app: &App) -> El<'_> {
     let q = &app.queue;
     let mut col = column![
         row![
-            bold("Queue", M.font_lg),
+            bold(tr("Queue"), M.font_lg),
             fill(),
             button(icon(Icon::Close, 18.0, pal().text_secondary))
                 .padding(6)
@@ -51,15 +52,15 @@ pub fn view(app: &App) -> El<'_> {
     match &q.current {
         Some(t) => {
             col = col
-                .push(bold("Now playing", M.font_md))
+                .push(bold(tr("Now playing"), M.font_md))
                 .push(entry(app, t, true, None));
         }
-        None => col = col.push(secondary("Nothing is playing.", M.font_md)),
+        None => col = col.push(secondary(tr("Nothing is playing."), M.font_md)),
     }
     if !q.user_queue.is_empty() {
         col = col
             .push(vspace(16.0))
-            .push(bold("Next in queue", M.font_md));
+            .push(bold(tr("Next in queue"), M.font_md));
         for (k, t) in q.user_queue.iter().enumerate().take(50) {
             col = col.push(entry(app, t, false, Some(ui(Ui::PlayQueued(k)))));
         }
@@ -71,9 +72,10 @@ pub fn view(app: &App) -> El<'_> {
             .as_ref()
             .map(|c| c.name.clone())
             .unwrap_or_default();
-        col = col
-            .push(vspace(16.0))
-            .push(bold(format!("Next from: {from}"), M.font_md));
+        col = col.push(vspace(16.0)).push(bold(
+            trf(tr("Next from: {from}"), &[("from", &from)]),
+            M.font_md,
+        ));
         for (k, t) in upcoming.into_iter().enumerate() {
             col = col.push(entry(app, t, false, Some(ui(Ui::PlayUpcoming(k)))));
         }

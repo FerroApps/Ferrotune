@@ -308,7 +308,7 @@ pub fn art_placeholder(round: bool, size: f32) -> impl Fn(&Theme) -> container::
     }
 }
 
-/// The gradient tile used for "Liked Songs".
+/// The gradient tile used for tr("Liked Songs").
 pub fn liked_tile(r: f32) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {
         background: Some(Background::Gradient(Gradient::Linear(

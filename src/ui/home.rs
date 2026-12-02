@@ -1,5 +1,6 @@
 //! Home: greeting, shortcut tiles and card rows.
 
+use crate::i18n::tr;
 use iced::widget::{button, column, container, row};
 use iced::{Alignment, Length, Padding};
 
@@ -18,9 +19,9 @@ fn greeting() -> &'static str {
     // Local time is not available without a tz crate; UTC is close enough
     // for a greeting.
     match (secs / 3600) % 24 {
-        5..=11 => "Good morning",
-        12..=17 => "Good afternoon",
-        _ => "Good evening",
+        5..=11 => tr("Good morning"),
+        12..=17 => tr("Good afternoon"),
+        _ => tr("Good evening"),
     }
 }
 
@@ -51,7 +52,7 @@ fn home_card<'a>(app: &'a App, c: &'a Card) -> El<'a> {
             app,
             &a.images,
             &a.name,
-            "Artist".into(),
+            tr("Artist").into(),
             true,
             Icon::User,
             ui(Ui::Navigate(Route::Artist(a.id.clone()))),
@@ -91,7 +92,7 @@ pub fn view(app: &App) -> El<'_> {
     let p = pal();
     let mut tiles: Vec<El<'_>> = vec![shortcut(
         liked_art(56.0),
-        "Liked Songs",
+        tr("Liked Songs"),
         ui(Ui::Navigate(Route::Liked)),
         None,
     )];
@@ -127,10 +128,10 @@ pub fn view(app: &App) -> El<'_> {
     }
 
     let chips = row![
-        button(label("All", M.font_sm, p.bg_app, FONT))
+        button(label(tr("All"), M.font_sm, p.bg_app, FONT))
             .padding(Padding::from([6, 12]))
             .style(theme::chip(true)),
-        button(label("Music", M.font_sm, p.text_primary, FONT))
+        button(label(tr("Music"), M.font_sm, p.text_primary, FONT))
             .padding(Padding::from([6, 12]))
             .style(theme::chip(false)),
     ]
@@ -185,7 +186,7 @@ pub fn view(app: &App) -> El<'_> {
     if !playlists.is_empty() {
         col = col
             .push(vspace(24.0))
-            .push(section("Your playlists", card_row(playlists)));
+            .push(section(tr("Your playlists"), card_row(playlists)));
     }
     container(col)
         .padding(Padding {

@@ -1,5 +1,6 @@
 //! Right-hand lyrics panel (time-synced lines highlight as the song plays).
 
+use crate::i18n::{tr, trf};
 use iced::widget::{button, column, container, row, scrollable};
 use iced::{Alignment, Length, Padding};
 
@@ -12,7 +13,7 @@ pub fn view(app: &App) -> El<'_> {
     let p = pal();
     let mut col = column![
         row![
-            bold("Lyrics", M.font_lg),
+            bold(tr("Lyrics"), M.font_lg),
             fill(),
             button(icon(Icon::Close, 18.0, p.text_secondary))
                 .padding(6)
@@ -25,7 +26,7 @@ pub fn view(app: &App) -> El<'_> {
     .spacing(10);
     let current_id = app.now_track().map(|t| t.id.as_str());
     match (&app.lyrics, current_id) {
-        (_, None) => col = col.push(secondary("Nothing is playing.", M.font_md)),
+        (_, None) => col = col.push(secondary(tr("Nothing is playing."), M.font_md)),
         (Some((id, Some(Some(lyrics)))), Some(cur)) if id == cur => {
             let pos = app.now_playback().position(app.now);
             let active = lyrics.current_line(pos);
@@ -44,13 +45,16 @@ pub fn view(app: &App) -> El<'_> {
             }
             if let Some(provider) = &lyrics.provider {
                 col = col.push(vspace(8.0)).push(secondary(
-                    format!("Lyrics provided by {provider}"),
+                    trf(
+                        tr("Lyrics provided by {provider}"),
+                        &[("provider", &provider)],
+                    ),
                     M.font_sm,
                 ));
             }
         }
         (Some((id, Some(None))), Some(cur)) if id == cur => {
-            col = col.push(secondary("No lyrics for this song.", M.font_md));
+            col = col.push(secondary(tr("No lyrics for this song."), M.font_md));
         }
         _ => col = col.push(loading()),
     }

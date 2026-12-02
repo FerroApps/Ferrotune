@@ -22,6 +22,7 @@ pub mod topbar;
 pub mod update;
 pub mod widgets;
 
+use crate::i18n::{tr, trf};
 use iced::widget::{column, container, row, scrollable, stack};
 use iced::{Alignment, Element, Length, Padding};
 
@@ -125,13 +126,13 @@ fn banner(app: &App) -> Option<El<'_>> {
     }
     let msg = match app.connection {
         Connection::Connected => return None,
-        Connection::Connecting | Connection::Disconnected => "Connecting to Spotify…".to_owned(),
-        Connection::Reconnecting { attempt } => {
-            format!(
-                "Offline — showing cached data. Reconnecting (attempt {})…",
-                attempt + 1
-            )
+        Connection::Connecting | Connection::Disconnected => {
+            tr("Connecting to Spotify…").to_owned()
         }
+        Connection::Reconnecting { attempt } => trf(
+            tr("Offline — showing cached data. Reconnecting (attempt {attempt})…"),
+            &[("attempt", &(attempt + 1))],
+        ),
     };
     Some(
         container(

@@ -1,6 +1,7 @@
 //! Shared building blocks: icons, artwork, text, cards, headers and the
 //! track table.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{Space, button, column, container, image, mouse_area, row, space, svg, text};
 use iced::{Alignment, Color, Element, Font, Length, Padding};
 
@@ -145,7 +146,7 @@ pub fn playlist_art<'a>(app: &App, p: &crate::net::model::Playlist, size: f32) -
     art(app, &p.images, size, false, Icon::Music)
 }
 
-/// A playlist card (title falls back to "Playlist" while metadata loads).
+/// A playlist card (title falls back to tr("Playlist") while metadata loads).
 pub fn playlist_card<'a>(
     app: &App,
     p: &'a crate::net::model::Playlist,
@@ -154,7 +155,7 @@ pub fn playlist_card<'a>(
     target: Option<MenuTarget>,
 ) -> El<'a> {
     let title: &'a str = if p.name.trim().is_empty() {
-        "Playlist"
+        tr("Playlist")
     } else {
         p.name.as_str()
     };
@@ -177,7 +178,7 @@ pub fn playlist_card<'a>(
     }
 }
 
-/// The gradient "Liked Songs" tile.
+/// The gradient tr("Liked Songs") tile.
 pub fn liked_art<'a>(size: f32) -> El<'a> {
     container(icon(Icon::HeartFilled, size * 0.4, Color::WHITE))
         .width(size)
@@ -367,6 +368,15 @@ pub fn meta_line<'a>(parts: Vec<El<'a>>) -> El<'a> {
     r.into()
 }
 
+/// tr("1 song") or "N songs", in the current language.
+pub fn count_songs(n: u64) -> String {
+    if n == 1 {
+        tr("1 song").to_owned()
+    } else {
+        trf(tr("{count} songs"), &[("count", &n)])
+    }
+}
+
 /// "2025-01-10T…" → "Jan 10, 2025"
 pub fn format_date(iso: &str) -> String {
     const MONTHS: [&str; 12] = [
@@ -379,9 +389,10 @@ pub fn format_date(iso: &str) -> String {
         it.next().and_then(|m| m.parse::<usize>().ok()),
         it.next().and_then(|d| d.parse::<u32>().ok()),
     ) {
-        (Some(y), Some(m), Some(d)) if (1..=12).contains(&m) => {
-            format!("{} {d}, {y}", MONTHS[m - 1])
-        }
+        (Some(y), Some(m), Some(d)) if (1..=12).contains(&m) => trf(
+            tr("{month} {day}, {year}"),
+            &[("month", &tr(MONTHS[m - 1])), ("day", &d), ("year", &y)],
+        ),
         _ => iso.to_owned(),
     }
 }
@@ -404,14 +415,14 @@ fn table_header<'a>(opts: TableOpts) -> El<'a> {
             .width(COL_NUM)
             .align_x(Alignment::End),
         hspace(16.0),
-        container(secondary("Title", M.font_sm)).width(Length::FillPortion(4)),
+        container(secondary(tr("Title"), M.font_sm)).width(Length::FillPortion(4)),
     ]
     .align_y(Alignment::Center);
     if opts.album {
-        r = r.push(container(secondary("Album", M.font_sm)).width(Length::FillPortion(3)));
+        r = r.push(container(secondary(tr("Album"), M.font_sm)).width(Length::FillPortion(3)));
     }
     if opts.added {
-        r = r.push(container(secondary("Date added", M.font_sm)).width(Length::FillPortion(2)));
+        r = r.push(container(secondary(tr("Date added"), M.font_sm)).width(Length::FillPortion(2)));
     }
     r = r.push(
         container(icon(Icon::Clock, 16.0, p.text_secondary))
@@ -638,7 +649,7 @@ pub fn loading<'a>() -> El<'a> {
     container(
         row![
             icon(Icon::Loader, 20.0, pal().text_secondary),
-            secondary("Loading…", M.font_md)
+            secondary(tr("Loading…"), M.font_md)
         ]
         .spacing(8)
         .align_y(Alignment::Center),

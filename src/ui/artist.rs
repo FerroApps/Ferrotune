@@ -1,5 +1,6 @@
 //! Artist page: hero header, popular tracks, discography.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{column, container, row};
 use iced::{Alignment, Color, Length, Padding};
 
@@ -28,7 +29,7 @@ pub fn view<'a>(app: &'a App, id: &'a str) -> El<'a> {
         .unwrap_or_else(|| Color::from_rgb8(0x53, 0x53, 0x53));
     let meta: El<'_> = secondary(
         a.followers
-            .map(|f| format!("{} followers", format_count(f)))
+            .map(|f| trf(tr("{count} followers"), &[("count", &format_count(f))]))
             .unwrap_or_default(),
         M.font_md,
     )
@@ -65,7 +66,7 @@ pub fn view<'a>(app: &'a App, id: &'a str) -> El<'a> {
         header(
             tint,
             art(app, &a.images, M.art_header, true, Icon::User),
-            "Artist",
+            tr("Artist"),
             a.name.clone(),
             None,
             meta
@@ -86,12 +87,12 @@ pub fn view<'a>(app: &'a App, id: &'a str) -> El<'a> {
             .into()
         ),
         container(column![
-            section("Popular", popular),
+            section(tr("Popular"), popular),
             vspace(32.0),
             if albums.is_empty() {
                 bold("", 1.0).into()
             } else {
-                section("Discography", card_row(albums))
+                section(tr("Discography"), card_row(albums))
             },
         ])
         .padding(Padding {
