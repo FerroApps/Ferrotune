@@ -2,6 +2,7 @@
 //! Every edit is applied to the visible state first and rolled back from a
 //! snapshot when the server refuses it.
 
+use crate::i18n::{tr, trf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use iced::Task;
@@ -121,7 +122,7 @@ impl App {
 
     pub(super) fn add_to_playlist(&mut self, id: String, track: Track) -> Task<Message> {
         if !self.owns_id(&id) {
-            self.show_toast("You can only add songs to your own playlists");
+            self.show_toast(tr("You can only add songs to your own playlists"));
             return Task::none();
         }
         let snap = self.snapshot(&id);
@@ -135,7 +136,7 @@ impl App {
         if let Some((pl, list)) = self.playlists.get_mut(&id) {
             edit::append(list, pl, std::slice::from_ref(&track));
         }
-        self.show_toast(format!("Added to {name}"));
+        self.show_toast(trf(tr("Added to {name}"), &[("name", &name)]));
         self.run_edit(&id, Edit::Add(vec![track.uri]), snap, "add")
     }
 
@@ -145,15 +146,15 @@ impl App {
             return Task::none();
         };
         if !list.indices_exact() {
-            self.show_toast(
+            self.show_toast(tr(
                 "Edit this playlist in the Spotify app: it has items Ferrotune cannot show",
-            );
+            ));
             return Task::none();
         }
         let Some(t) = edit::remove_at(list, pl, index) else {
             return Task::none();
         };
-        self.show_toast("Removed from this playlist");
+        self.show_toast(tr("Removed from this playlist"));
         self.run_edit(
             &id,
             Edit::Remove(vec![(index as u32, t.uri)]),
@@ -168,9 +169,9 @@ impl App {
             return Task::none();
         };
         if !list.indices_exact() {
-            self.show_toast(
+            self.show_toast(tr(
                 "Edit this playlist in the Spotify app: it has items Ferrotune cannot show",
-            );
+            ));
             return Task::none();
         }
         if !edit::move_to(list, from, to) {
@@ -305,11 +306,15 @@ impl App {
                     Task::none()
                 };
                 let pid = id.clone();
-                self.show_toast("Removed from Your Library");
+                self.show_toast(tr("Removed from Your Library"));
                 Task::batch([
                     nav,
                     Task::perform(async move { src.delete_playlist(&pid).await }, move |r| {
-                        Message::Done(Done::PlaylistEdited(Box::new(snap.clone()), "delete", r))
+                        Message::Done(Done::PlaylistEdited(
+                            Box::new(snap.clone()),
+                            tr("delete"),
+                            r,
+                        ))
                     }),
                 ])
             }
@@ -342,9 +347,9 @@ impl App {
                     return self.fail(&e);
                 }
                 tracing::warn!(error = %e, what, "playlist edit failed");
-                self.show_toast(format!(
-                    "Could not {what}: {} Changes undone.",
-                    e.user_message()
+                self.show_toast(trf(
+                    tr("Could not {action}: {error} Changes undone."),
+                    &[("action", &tr(what)), ("error", &e.user_message())],
                 ));
                 Task::none()
             }

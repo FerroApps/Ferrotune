@@ -19,6 +19,7 @@ pub mod oauth;
 pub mod secrets;
 
 use crate::error::Error;
+use crate::i18n::tr;
 use crate::net::model::User;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -60,8 +61,10 @@ pub enum AuthEvent {
 }
 
 /// Shown when the silent login fails and the browser login is needed again.
-pub const SILENT_LOGIN_REJECTED: &str =
-    "Your saved login is no longer valid. Log in again to continue.";
+/// Shown when the stored login was refused at start-up.
+pub fn silent_login_rejected() -> &'static str {
+    tr("Your saved login is no longer valid. Log in again to continue.")
+}
 
 impl AuthState {
     pub fn initial() -> Self {
@@ -78,7 +81,7 @@ impl AuthState {
         match (self, event) {
             (_, E::NoStoredSession) => Self::SignedOut { error: None },
             (_, E::StoredSessionRejected) => Self::SignedOut {
-                error: Some(SILENT_LOGIN_REJECTED.into()),
+                error: Some(silent_login_rejected().into()),
             },
             (_, E::LoginStarted { url }) => Self::WaitingForBrowser { url },
             (_, E::CallbackReceived | E::StoredSessionFound) => Self::Connecting,
@@ -153,7 +156,7 @@ mod tests {
         assert_eq!(
             s,
             AuthState::SignedOut {
-                error: Some(SILENT_LOGIN_REJECTED.into())
+                error: Some(silent_login_rejected().into())
             }
         );
         // ...and the next click starts the browser flow.

@@ -1,5 +1,6 @@
 //! Pure state types and reducers (unit-tested without iced).
 
+use crate::i18n::{tr, trf};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -760,9 +761,15 @@ pub fn format_total(ms: u64) -> String {
     let s = ms / 1000;
     let (h, m, sec) = (s / 3600, (s / 60) % 60, s % 60);
     if h > 0 {
-        format!("{h} hr {m} min")
+        trf(
+            tr("{hours} hr {minutes} min"),
+            &[("hours", &h), ("minutes", &m)],
+        )
     } else {
-        format!("{m} min {sec} sec")
+        trf(
+            tr("{minutes} min {seconds} sec"),
+            &[("minutes", &m), ("seconds", &sec)],
+        )
     }
 }
 

@@ -2,6 +2,7 @@
 //! the timed-check subscription, and the tasks that check, install and
 //! restart. The views are in `ui/update.rs`.
 
+use crate::i18n::tr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -294,7 +295,7 @@ impl App {
         if self.is_mock() {
             if manual {
                 self.updater.last_check = Some(CheckStatus::Failed(
-                    "Update checks are off in mock mode.".into(),
+                    tr("Update checks are off in mock mode.").into(),
                 ));
             }
             return Task::none();
@@ -320,7 +321,7 @@ impl App {
         }
         if let Err(e) = crate::auth::oauth::open_browser(url) {
             tracing::warn!(error = %e, "could not open the release page");
-            self.show_toast("Could not open a browser.");
+            self.show_toast(tr("Could not open a browser."));
         }
     }
 
@@ -372,7 +373,7 @@ impl App {
                 Task::none()
             }
             UpdateUi::CopyCommand => {
-                self.show_toast("Command copied.");
+                self.show_toast(tr("Command copied."));
                 iced::clipboard::write(update::cargo_command())
             }
             UpdateUi::Restart => self.restart_after_update(),
@@ -434,7 +435,7 @@ impl App {
             Err(e) => {
                 tracing::warn!(error = %e, "update: could not start the new version");
                 self.updater.phase = Phase::Failed(
-                    "Could not start the new version. Restart Ferrotune yourself.".into(),
+                    tr("Could not start the new version. Restart Ferrotune yourself.").into(),
                 );
                 Task::none()
             }
