@@ -6,6 +6,7 @@ use iced::Task;
 
 use super::{App, Done, Message, engine_kind};
 use crate::config::{Bitrate, Settings, ThemeChoice};
+use crate::i18n::{self, LangPref, tr};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingChange {
@@ -16,6 +17,7 @@ pub enum SettingChange {
     PlayLocal(bool),
     Connect(bool),
     Theme(ThemeChoice),
+    Language(LangPref),
     CloseToTray(bool),
     StartMinimized(bool),
     /// "Check for updates automatically".
@@ -66,6 +68,7 @@ pub fn apply(s: &mut Settings, c: &SettingChange) -> Effects {
             s.connect = *on;
         }
         SettingChange::Theme(t) => s.theme = *t,
+        SettingChange::Language(l) => s.language = *l,
         SettingChange::CloseToTray(on) => s.close_to_tray = *on,
         SettingChange::StartMinimized(on) => s.start_minimized = *on,
         SettingChange::AutoUpdateCheck(on) => s.auto_update_check = *on,
@@ -90,9 +93,9 @@ pub fn apply(s: &mut Settings, c: &SettingChange) -> Effects {
 /// Labels of the audio quality choices, as the official client names them.
 pub fn quality_label(b: Bitrate) -> &'static str {
     match b {
-        Bitrate::Low => "Normal (96 kbit/s)",
-        Bitrate::Normal => "High (160 kbit/s)",
-        Bitrate::High => "Very high (320 kbit/s)",
+        Bitrate::Low => tr("Normal (96 kbit/s)"),
+        Bitrate::Normal => tr("High (160 kbit/s)"),
+        Bitrate::High => tr("Very high (320 kbit/s)"),
     }
 }
 
@@ -115,6 +118,8 @@ impl App {
             return self.set_autostart(on);
         }
         let fx = apply(&mut self.settings, &c);
+        // Views are rebuilt on every update, so the new language shows at once.
+        i18n::set_lang(self.settings.language.resolve());
         if let SettingChange::CloseToTray(on) = c {
             self.win.close_to_tray = on;
         }
@@ -134,7 +139,9 @@ impl App {
             // Soloist's device name: restart it with the new one.
             self.soloist_configure();
         } else if fx.next_session {
-            self.show_toast("Applies the next time Ferrotune connects to Spotify.");
+            self.show_toast(i18n::tr(
+                "Applies the next time Ferrotune connects to Spotify.",
+            ));
         }
         if !fx.save {
             return Task::none();

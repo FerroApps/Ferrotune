@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{tr, trf};
+
 pub const APP_ID: &str = "dev.ferro.ferrotune";
 pub const APP_NAME: &str = "Ferrotune";
 pub const DEFAULT_REDIRECT_PORT: u16 = 8898;
@@ -110,6 +112,8 @@ pub struct FileConfig {
     /// Start with no window, only the tray icon (default false).
     pub start_minimized: Option<bool>,
     pub auto_update_check: Option<bool>,
+    /// UI language: "system" (default), "en" or "es".
+    pub language: Option<crate::i18n::LangPref>,
 }
 
 /// Preferences edited on the Settings screen. Nothing secret: they are
@@ -136,6 +140,8 @@ pub struct Settings {
     pub start_minimized: bool,
     /// Look for new Ferrotune releases at start and every 6 hours.
     pub auto_update_check: bool,
+    /// UI language (System follows the environment).
+    pub language: crate::i18n::LangPref,
 }
 
 impl Default for Settings {
@@ -155,6 +161,7 @@ impl Default for Settings {
             close_to_tray: true,
             start_minimized: false,
             auto_update_check: true,
+            language: crate::i18n::LangPref::System,
         }
     }
 }
@@ -184,6 +191,7 @@ impl Settings {
             m.insert("close_to_tray".into(), self.close_to_tray.into());
             m.insert("start_minimized".into(), self.start_minimized.into());
             m.insert("auto_update_check".into(), self.auto_update_check.into());
+            m.insert("language".into(), v(serde_json::to_value(self.language)));
         }
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
@@ -227,6 +235,14 @@ pub struct Config {
 
 impl Config {
     /// Load configuration from the environment and the config file.
+    /// Recompute the default Connect name once the UI language is known (it
+    /// is translated, and `Config::load` runs before the language is set).
+    pub fn refresh_default_device_name(&mut self) {
+        if self.settings.device_name.is_empty() {
+            self.device_name = device_name(hostname().as_deref());
+        }
+    }
+
     pub fn load(mock: bool) -> Self {
         let (data_dir, cache_dir, state_dir, config_dir) = dirs();
         let file = read_file_config(&config_dir.join("config.json"));
@@ -291,6 +307,7 @@ impl Config {
             close_to_tray: file.close_to_tray.unwrap_or(true),
             start_minimized: file.start_minimized.unwrap_or(false),
             auto_update_check: file.auto_update_check.unwrap_or(true),
+            language: file.language.unwrap_or_default(),
         };
         let device_name = if settings.device_name.is_empty() {
             device_name(hostname().as_deref())
@@ -426,7 +443,7 @@ pub fn safe_endpoint(var: &str, raw: &str) -> Option<String> {
 /// Name shown in the Spotify Connect device picker.
 pub fn device_name(host: Option<&str>) -> String {
     match host.map(str::trim).filter(|h| !h.is_empty()) {
-        Some(h) => format!("{APP_NAME} on {h}"),
+        Some(h) => trf(tr("Ferrotune on {host}"), &[("host", &h)]),
         None => APP_NAME.to_owned(),
     }
 }
@@ -582,6 +599,7 @@ mod tests {
             close_to_tray: false,
             start_minimized: true,
             auto_update_check: false,
+            language: crate::i18n::LangPref::Es,
         };
         s.save(&path).unwrap();
         let file = read_file_config(&path);
@@ -593,6 +611,7 @@ mod tests {
         let raw = std::fs::read_to_string(&path).unwrap();
         assert!(raw.contains("\"bitrate\": \"320\""), "{raw}");
         assert!(raw.contains("\"engine\": \"soloist\""), "{raw}");
+        assert!(raw.contains("\"language\": \"es\""), "{raw}");
         // Garbage files are replaced, not fatal.
         std::fs::write(&path, "not json").unwrap();
         s.save(&path).unwrap();

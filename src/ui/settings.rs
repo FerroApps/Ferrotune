@@ -9,6 +9,7 @@ use super::widgets::{El, bold, fill, label, secondary};
 use crate::app::settings::{SettingChange, quality_label};
 use crate::app::{App, Ui, ui};
 use crate::config::{Bitrate, ThemeChoice};
+use crate::i18n::{LangPref, tr};
 
 fn section<'a>(title: &'a str, rows: Vec<El<'a>>) -> El<'a> {
     let mut col = column![bold(title, M.font_lg)].spacing(12);
@@ -75,11 +76,11 @@ fn format_bytes(n: u64) -> String {
 pub fn view(app: &App) -> El<'_> {
     let s = &app.settings;
     let audio = section(
-        "Audio quality",
+        tr("Audio quality"),
         vec![
             setting_row(
-                "Streaming quality",
-                Some("Higher quality uses more data."),
+                tr("Streaming quality"),
+                Some(tr("Higher quality uses more data.")),
                 chips(
                     s.bitrate,
                     &[
@@ -91,8 +92,8 @@ pub fn view(app: &App) -> El<'_> {
                 ),
             ),
             setting_row(
-                "Normalize volume",
-                Some("Set the same volume level for all songs."),
+                tr("Normalize volume"),
+                Some(tr("Set the same volume level for all songs.")),
                 switch(s.normalisation, SettingChange::Normalisation),
             ),
         ],
@@ -107,24 +108,24 @@ pub fn view(app: &App) -> El<'_> {
     );
     playback_rows.extend([
             setting_row(
-                "Gapless playback",
-                Some("Start the next song without a pause. (Crossfade is not supported.)"),
+                tr("Gapless playback"),
+                Some(tr("Start the next song without a pause. (Crossfade is not supported.)")),
                 switch(s.gapless, SettingChange::Gapless),
             ),
             setting_row(
-                "Autoplay",
-                Some("Keep playing similar songs when your music ends (Spotify Connect)."),
+                tr("Autoplay"),
+                Some(tr("Keep playing similar songs when your music ends (Spotify Connect).")),
                 switch(s.autoplay, SettingChange::Autoplay),
             ),
             setting_row(
-                "Play on this computer",
+                tr("Play on this computer"),
                 Some(
-                    "When off, or when Spotify does not allow playback here, music plays on your active Spotify device.",
+                    tr("When off, or when Spotify does not allow playback here, music plays on your active Spotify device."),
                 ),
                 switch(s.play_local, SettingChange::PlayLocal),
             ),
     ]);
-    let playback = section("Playback", playback_rows);
+    let playback = section(tr("Playback"), playback_rows);
     let name = text_input(&app.config.device_name, &s.device_name)
         .on_input(|v| ui(Ui::Setting(SettingChange::DeviceName(v))))
         .on_submit(ui(Ui::Setting(SettingChange::DeviceNameCommit)))
@@ -136,59 +137,86 @@ pub fn view(app: &App) -> El<'_> {
         "Spotify Connect",
         vec![
             setting_row(
-                "Show this computer to other devices",
-                Some("Lets your phone play music here."),
+                tr("Show this computer to other devices"),
+                Some(tr("Lets your phone play music here.")),
                 switch(s.connect, SettingChange::Connect),
             ),
-            setting_row("Device name", Some("Press Enter to save."), name.into()),
+            setting_row(
+                tr("Device name"),
+                Some(tr("Press Enter to save.")),
+                name.into(),
+            ),
         ],
     );
     let display = section(
-        "Display",
-        vec![setting_row(
-            "Theme",
-            None,
-            chips(
-                s.theme,
-                &[(ThemeChoice::Dark, "Dark"), (ThemeChoice::Light, "Light")],
-                SettingChange::Theme,
-            ),
-        )],
-    );
-    let window = section(
-        "Window",
+        tr("Display"),
         vec![
             setting_row(
-                "Close button keeps Ferrotune running in the tray",
-                Some("Music keeps playing. Without a system tray, closing quits."),
+                tr("Theme"),
+                None,
+                chips(
+                    s.theme,
+                    &[
+                        (ThemeChoice::Dark, tr("Dark")),
+                        (ThemeChoice::Light, tr("Light")),
+                    ],
+                    SettingChange::Theme,
+                ),
+            ),
+            setting_row(
+                tr("Language"),
+                Some(tr("Applies immediately.")),
+                chips(
+                    s.language,
+                    &[
+                        (LangPref::System, tr("System")),
+                        (LangPref::En, "English"),
+                        (LangPref::Es, "Español"),
+                    ],
+                    SettingChange::Language,
+                ),
+            ),
+        ],
+    );
+    let window = section(
+        tr("Window"),
+        vec![
+            setting_row(
+                tr("Close button keeps Ferrotune running in the tray"),
+                Some(tr(
+                    "Music keeps playing. Without a system tray, closing quits.",
+                )),
                 switch(s.close_to_tray, SettingChange::CloseToTray),
             ),
             setting_row(
-                "Start minimized to tray",
-                Some("Open with only the tray icon, no window."),
+                tr("Start minimized to tray"),
+                Some(tr("Open with only the tray icon, no window.")),
                 switch(s.start_minimized, SettingChange::StartMinimized),
             ),
             setting_row(
-                "Open Ferrotune at login",
-                Some("Adds an autostart entry that starts minimized."),
+                tr("Open Ferrotune at login"),
+                Some(tr("Adds an autostart entry that starts minimized.")),
                 switch(app.autostart, SettingChange::Autostart),
             ),
         ],
     );
-    let updates = section("Updates", super::update::settings_rows(app, setting_row));
+    let updates = section(
+        tr("Updates"),
+        super::update::settings_rows(app, setting_row),
+    );
     let size = app
         .cache_bytes
         .map(format_bytes)
         .unwrap_or_else(|| "…".into());
     let storage = section(
-        "Storage",
+        tr("Storage"),
         vec![setting_row(
-            "Cache",
+            tr("Cache"),
             None,
             row![
                 secondary(size, M.font_sm),
                 button(label(
-                    "Clear cache",
+                    tr("Clear cache"),
                     M.font_sm,
                     pal().text_primary,
                     FONT_BOLD
@@ -203,20 +231,27 @@ pub fn view(app: &App) -> El<'_> {
         )],
     );
     let account = section(
-        "Account",
+        tr("Account"),
         vec![setting_row(
-            "Log out",
-            Some("Removes the saved login from the keyring and clears the cache."),
-            button(label("Log out", M.font_sm, pal().text_primary, FONT_BOLD))
-                .padding(Padding::from([6, 14]))
-                .style(theme::pill_outline)
-                .on_press(ui(Ui::Logout))
-                .into(),
+            tr("Log out"),
+            Some(tr(
+                "Removes the saved login from the keyring and clears the cache.",
+            )),
+            button(label(
+                tr("Log out"),
+                M.font_sm,
+                pal().text_primary,
+                FONT_BOLD,
+            ))
+            .padding(Padding::from([6, 14]))
+            .style(theme::pill_outline)
+            .on_press(ui(Ui::Logout))
+            .into(),
         )],
     );
     container(
         column![
-            row![bold("Settings", 32.0), fill()],
+            row![bold(tr("Settings"), 32.0), fill()],
             audio,
             playback,
             connect,
