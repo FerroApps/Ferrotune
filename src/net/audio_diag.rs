@@ -11,6 +11,7 @@
 //! Only categories and Spotify's numeric codes are kept: no track names,
 //! ids or user data leave librespot's message text.
 
+use crate::i18n::tr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -47,15 +48,15 @@ impl UnavailableReason {
     /// Short, user-facing explanation.
     pub fn describe(self) -> &'static str {
         match self {
-            Self::AudioKeyDenied { .. } => {
-                "Spotify is not allowing playback on this device for your account (audio key denied)."
-            }
-            Self::AudioKeyTransient { .. } => "Spotify did not hand out the audio key in time.",
-            Self::Restricted => "This song is not available in your country.",
-            Self::NoSupportedFormat => "This song is not available in a supported format.",
-            Self::Fetch => "The song could not be downloaded.",
-            Self::Decode => "The song could not be decoded.",
-            Self::Unknown => "This song is not available.",
+            Self::AudioKeyDenied { .. } => tr(
+                "Spotify is not allowing playback on this device for your account (audio key denied).",
+            ),
+            Self::AudioKeyTransient { .. } => tr("Spotify did not hand out the audio key in time."),
+            Self::Restricted => tr("This song is not available in your country."),
+            Self::NoSupportedFormat => tr("This song is not available in a supported format."),
+            Self::Fetch => tr("The song could not be downloaded."),
+            Self::Decode => tr("The song could not be decoded."),
+            Self::Unknown => tr("This song is not available."),
         }
     }
 }

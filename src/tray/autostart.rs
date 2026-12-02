@@ -2,6 +2,7 @@
 //! written by the "Open Ferrotune at login" toggle. The file's existence is
 //! the source of truth for the toggle; nothing is stored elsewhere.
 
+use crate::i18n::tr;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -95,7 +96,7 @@ pub fn disable(dir: &Path) -> io::Result<()> {
 /// Applies the toggle for the current user and executable. Blocking.
 pub fn set_enabled(on: bool) -> Result<bool, String> {
     if !SUPPORTED {
-        return Err("Starting at login is not supported on this platform".into());
+        return Err(tr("Starting at login is not supported on this platform").into());
     }
     let dir = default_dir().ok_or("cannot locate the autostart directory")?;
     let result = if on {

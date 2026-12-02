@@ -1,6 +1,7 @@
 //! Platform-independent tray model: state shown by the tray and the
 //! commands it can send back.
 
+use crate::i18n::tr;
 use std::sync::Arc;
 
 use tokio::sync::watch;
@@ -71,14 +72,18 @@ impl TrayModel {
 
     pub fn toggle_label(&self) -> &'static str {
         if self.visible {
-            "Hide Ferrotune"
+            tr("Hide Ferrotune")
         } else {
-            "Show Ferrotune"
+            tr("Show Ferrotune")
         }
     }
 
     pub fn play_label(&self) -> &'static str {
-        if self.playing { "Pause" } else { "Play" }
+        if self.playing {
+            tr("Pause")
+        } else {
+            tr("Play")
+        }
     }
 
     /// Transport entries need something loaded.
@@ -134,14 +139,14 @@ mod tests {
     #[test]
     fn labels_follow_state() {
         let mut m = TrayModel::default();
-        assert_eq!(m.toggle_label(), "Hide Ferrotune");
-        assert_eq!(m.play_label(), "Play");
+        assert_eq!(m.toggle_label(), tr("Hide Ferrotune"));
+        assert_eq!(m.play_label(), tr("Play"));
         assert!(!m.has_track());
         m.visible = false;
         m.playing = true;
         m.track = Some("x".into());
-        assert_eq!(m.toggle_label(), "Show Ferrotune");
-        assert_eq!(m.play_label(), "Pause");
+        assert_eq!(m.toggle_label(), tr("Show Ferrotune"));
+        assert_eq!(m.play_label(), tr("Pause"));
         assert!(m.has_track());
     }
 

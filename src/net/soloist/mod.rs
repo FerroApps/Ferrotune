@@ -20,6 +20,7 @@ pub mod process;
 pub mod protocol;
 pub mod ws;
 
+use crate::i18n::{tr, trf};
 use std::fmt;
 use std::time::{Duration, Instant};
 
@@ -64,18 +65,18 @@ pub enum EngineStatus {
 impl EngineStatus {
     pub fn label(&self) -> String {
         match self {
-            Self::Off => "Not set up".into(),
-            Self::NeedsKey => "Needs an API key".into(),
+            Self::Off => tr("Not set up").into(),
+            Self::NeedsKey => tr("Needs an API key").into(),
             Self::NotInstalled => "Not installed".into(),
-            Self::Installing => "Installing…".into(),
-            Self::Updating => "Updating…".into(),
-            Self::Starting => "Starting…".into(),
-            Self::NeedsPairing => "Needs pairing".into(),
-            Self::Pairing => "Waiting for the Spotify app…".into(),
-            Self::Ready => "Ready".into(),
-            Self::Expired => "This build expired".into(),
-            Self::Unsupported => "Not available for this computer".into(),
-            Self::Error(m) => format!("Error: {m}"),
+            Self::Installing => tr("Installing…").into(),
+            Self::Updating => tr("Updating…").into(),
+            Self::Starting => tr("Starting…").into(),
+            Self::NeedsPairing => tr("Needs pairing").into(),
+            Self::Pairing => tr("Waiting for the Spotify app…").into(),
+            Self::Ready => tr("Ready").into(),
+            Self::Expired => tr("This build expired").into(),
+            Self::Unsupported => tr("Not available for this computer").into(),
+            Self::Error(m) => trf(tr("Error: {detail}"), &[("detail", m)]),
         }
     }
 
@@ -410,10 +411,11 @@ impl DownloadMessage for crate::error::Error {
     fn user_message_for_download(&self) -> String {
         use crate::error::Error;
         match self {
-            Error::Net(_) => "could not download Spotify Soloist (offline?)".into(),
-            Error::Http { status, .. } => {
-                format!("Spotify's download server answered {status}")
-            }
+            Error::Net(_) => tr("could not download Spotify Soloist (offline?)").into(),
+            Error::Http { status, .. } => trf(
+                tr("Spotify's download server answered {status}"),
+                &[("status", &status)],
+            ),
             Error::Protocol(m) => m.clone(),
             other => other.user_message(),
         }
@@ -482,7 +484,10 @@ async fn run_daemon(sup: &mut Supervisor, ctl: &mut mpsc::UnboundedReceiver<Cont
     let mut child = match process::spawn(&sup.spec(false), &key) {
         Ok(c) => c,
         Err(e) => {
-            sup.set_status(EngineStatus::Error(format!("could not start Soloist: {e}")));
+            sup.set_status(EngineStatus::Error(trf(
+                tr("could not start Soloist: {error}"),
+                &[("error", &e)],
+            )));
             return wait_or_retry(sup, ctl).await;
         }
     };
@@ -612,8 +617,8 @@ async fn on_exit(
         };
     }
     sup.set_status(EngineStatus::Error(match code {
-        Some(c) => format!("Soloist stopped (exit code {c})"),
-        None => "Soloist stopped".into(),
+        Some(c) => trf(tr("Soloist stopped (exit code {code})"), &[("code", &c)]),
+        None => tr("Soloist stopped").into(),
     }));
     wait_or_retry(sup, ctl).await
 }
@@ -668,7 +673,10 @@ async fn run_pair(sup: &mut Supervisor, ctl: &mut mpsc::UnboundedReceiver<Contro
     let mut child = match process::spawn(&sup.spec(true), &key) {
         Ok(c) => c,
         Err(e) => {
-            sup.set_status(EngineStatus::Error(format!("could not start Soloist: {e}")));
+            sup.set_status(EngineStatus::Error(trf(
+                tr("could not start Soloist: {error}"),
+                &[("error", &e)],
+            )));
             return wait_or_retry(sup, ctl).await;
         }
     };

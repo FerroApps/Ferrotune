@@ -12,6 +12,7 @@
 //!   extra credentials are involved: the phone sees the device because it is
 //!   logged into the same account.
 
+use crate::i18n::{tr, trf};
 use std::fmt;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
@@ -185,24 +186,33 @@ pub fn classify_login_failure(message: &str) -> Option<LoginFailure> {
     })
 }
 
-pub const PREMIUM_REQUIRED: &str = "Spotify Premium is required. Ferrotune plays audio through librespot, which only works with Premium accounts.";
+pub fn premium_required() -> &'static str {
+    tr(
+        "Spotify Premium is required. Ferrotune plays audio through librespot, which only works with Premium accounts.",
+    )
+}
 
 fn map_connect_error(e: &librespot_core::Error, stored: bool) -> Error {
     use librespot_core::error::ErrorKind;
     match classify_login_failure(&e.error.to_string()) {
         Some(LoginFailure::BadCredentials) if stored => {
-            return Error::revoked(crate::auth::SILENT_LOGIN_REJECTED);
+            return Error::revoked(crate::auth::silent_login_rejected());
         }
         Some(LoginFailure::BadCredentials) => {
-            return Error::auth("Spotify refused the login (bad credentials). Please try again.");
+            return Error::auth(tr(
+                "Spotify refused the login (bad credentials). Please try again.",
+            ));
         }
         // Not revoked: the stored credentials are kept.
-        Some(LoginFailure::PremiumRequired) => return Error::auth(PREMIUM_REQUIRED),
+        Some(LoginFailure::PremiumRequired) => return Error::auth(premium_required()),
         Some(LoginFailure::Transient) => {
             return Error::Net("Spotify could not complete the login right now".into());
         }
         Some(LoginFailure::Other) => {
-            return Error::auth(format!("Spotify refused the login: {}", e.error));
+            return Error::auth(trf(
+                tr("Spotify refused the login: {reason}"),
+                &[("reason", &e.error)],
+            ));
         }
         None => {}
     }
@@ -210,7 +220,7 @@ fn map_connect_error(e: &librespot_core::Error, stored: bool) -> Error {
         ErrorKind::Unavailable | ErrorKind::DeadlineExceeded => {
             Error::Net("could not reach Spotify's access points".into())
         }
-        _ => Error::auth(format!("Spotify login failed: {e}")),
+        _ => Error::auth(trf(tr("Spotify login failed: {error}"), &[("error", &e)])),
     }
 }
 
@@ -376,15 +386,16 @@ impl TokenSource for LiveAuth {
         Box::pin(async move {
             let session = self.current()?;
             if session.is_invalid() {
-                return Err(Error::Net("the Spotify session is reconnecting".into()));
+                return Err(Error::Net(tr("the Spotify session is reconnecting").into()));
             }
             // login5 with the session's stored credentials: the same token
             // source librespot's spclient and dealer use.
-            let t = session
-                .login5()
-                .auth_token()
-                .await
-                .map_err(|e| Error::auth(format!("could not get a session token: {e}")))?;
+            let t = session.login5().auth_token().await.map_err(|e| {
+                Error::auth(trf(
+                    tr("could not get a session token: {error}"),
+                    &[("error", &e)],
+                ))
+            })?;
             let age = t.timestamp.elapsed().unwrap_or_default();
             let left = t.expires_in.saturating_sub(age);
             Ok(AccessToken {
@@ -485,7 +496,7 @@ mod tests {
         }
         let premium = map_connect_error(&failed("Premium account required"), true);
         assert!(!premium.is_revoked());
-        assert_eq!(premium.user_message(), PREMIUM_REQUIRED);
+        assert_eq!(premium.user_message(), premium_required());
         assert!(!map_connect_error(&failed("Travel restriction"), true).is_revoked());
         let down = librespot_core::Error::unavailable("x");
         assert!(matches!(map_connect_error(&down, true), Error::Net(_)));

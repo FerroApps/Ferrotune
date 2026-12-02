@@ -15,6 +15,7 @@
 //!   means nothing new, `200` is a new archive. A new build is only
 //!   installed when it is not older than the one in use.
 
+use crate::i18n::{tr, trf};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -199,11 +200,13 @@ pub async fn fetch(
     if !status.is_success() {
         return Err(Error::Http {
             status: status.as_u16(),
-            message: "Spotify's download server refused the request".into(),
+            message: tr("Spotify's download server refused the request").into(),
         });
     }
     if resp.content_length().is_some_and(|n| n > MAX_ARCHIVE) {
-        return Err(Error::Protocol("the Soloist archive is too large".into()));
+        return Err(Error::Protocol(
+            tr("the Soloist archive is too large").into(),
+        ));
     }
     let header = |h: reqwest::header::HeaderName| {
         resp.headers()
@@ -229,7 +232,9 @@ pub async fn fetch(
         if total > MAX_ARCHIVE {
             drop(file);
             let _ = tokio::fs::remove_file(&part).await;
-            return Err(Error::Protocol("the Soloist archive is too large".into()));
+            return Err(Error::Protocol(
+                tr("the Soloist archive is too large").into(),
+            ));
         }
         file.write_all(&chunk).await?;
     }
@@ -290,7 +295,10 @@ fn extract_to(archive_path: &Path, out_path: &Path) -> Result<()> {
         }
         Err(e) => {
             let _ = std::fs::remove_file(out_path);
-            Err(Error::Protocol(format!("Soloist download: {e}")))
+            Err(Error::Protocol(trf(
+                tr("Soloist download: {error}"),
+                &[("error", &e)],
+            )))
         }
     }
 }
@@ -306,7 +314,7 @@ pub async fn probe(bin: &Path) -> Result<Probe> {
     let out = run_capture(bin, "--version").await?;
     if !out.0 {
         return Err(Error::Protocol(
-            "the downloaded Soloist does not run on this computer".into(),
+            tr("the downloaded Soloist does not run on this computer").into(),
         ));
     }
     Ok(Probe {

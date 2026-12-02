@@ -13,6 +13,7 @@
 //! Parsing and request bodies are pure and unit-tested; the HTTP calls go
 //! through [`InternalClient`] (wiremock-tested).
 
+use crate::i18n::tr;
 use std::sync::Arc;
 
 use librespot_protocol::connect::Cluster;
@@ -143,7 +144,7 @@ pub fn parse_cluster(c: &Cluster, own_id: &str) -> ClusterState {
             RemoteDevice {
                 id: id.clone(),
                 name: if d.name.trim().is_empty() {
-                    "Unknown device".into()
+                    tr("Unknown device").into()
                 } else {
                     d.name.clone()
                 },

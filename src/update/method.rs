@@ -2,6 +2,7 @@
 //! can do. [`detect`] is pure (paths and probes are passed in);
 //! [`Probe::from_process`] gathers the real values.
 
+use crate::i18n::tr;
 use std::path::{Path, PathBuf};
 
 use super::CRATE;
@@ -82,15 +83,15 @@ impl InstallMethod {
     /// Shown in Settings → Updates.
     pub fn label(&self) -> &'static str {
         match self {
-            Self::InstallScript(_) => "install.sh (updates itself)",
-            Self::Cargo => "cargo install",
-            Self::Unmanaged(Unmanaged::SystemPath) => "System package or system folder",
-            Self::Unmanaged(Unmanaged::Flatpak) => "Flatpak",
-            Self::Unmanaged(Unmanaged::AppImage) => "AppImage",
-            Self::Unmanaged(Unmanaged::Development) => "Development build",
-            Self::Unmanaged(Unmanaged::ReadOnly) => "install.sh (folder not writable)",
-            Self::Unmanaged(Unmanaged::Platform) => "Not available for this system",
-            Self::Unmanaged(Unmanaged::Unknown) => "Unknown",
+            Self::InstallScript(_) => tr("install.sh (updates itself)"),
+            Self::Cargo => tr("cargo install"),
+            Self::Unmanaged(Unmanaged::SystemPath) => tr("System package or system folder"),
+            Self::Unmanaged(Unmanaged::Flatpak) => tr("Flatpak"),
+            Self::Unmanaged(Unmanaged::AppImage) => tr("AppImage"),
+            Self::Unmanaged(Unmanaged::Development) => tr("Development build"),
+            Self::Unmanaged(Unmanaged::ReadOnly) => tr("install.sh (folder not writable)"),
+            Self::Unmanaged(Unmanaged::Platform) => tr("Not available for this system"),
+            Self::Unmanaged(Unmanaged::Unknown) => tr("Unknown"),
         }
     }
 }
