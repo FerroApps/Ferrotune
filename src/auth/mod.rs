@@ -4,7 +4,7 @@
 //! public desktop client id. The flow is:
 //! 1. `Restoring`: on boot, look for librespot's reusable credentials in the
 //!    keyring and, if present, open the session silently (no browser).
-//! 2. `SignedOut`: no (usable) stored credentials. "Log in" starts PKCE and
+//! 2. `SignedOut`: no (usable) stored credentials. tr("Log in") starts PKCE and
 //!    opens accounts.spotify.com in the browser.
 //! 3. `WaitingForBrowser`: the loopback listener waits for the redirect.
 //! 4. `Connecting`: exchange the code and open the librespot session with the

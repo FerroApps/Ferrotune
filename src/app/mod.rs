@@ -49,12 +49,10 @@ use crate::net::mpris::{
     MediaCommand, MediaEvent, MediaHandle, MediaLoop, MediaSnapshot, MediaStatus, MediaTrack,
 };
 use crate::net::playback::{
-    self, EngineKind, PlaybackCommand, PlaybackEvent, PlaybackHandle, RemoteCommand, RemoteEvent,
-    RemoteTrack,
+    self, EngineKind, PlaybackCommand, PlaybackEvent, PlaybackHandle, RemoteCommand, RemoteTrack,
 };
 use crate::net::session::{
-    self, ConnectOptions, LiveAuth, SessionCredentials, SessionOptions, SpotifySession,
-    StoredCredentials,
+    self, SessionCredentials, SessionOptions, SpotifySession, StoredCredentials,
 };
 use crate::store::{Kind, Store};
 
@@ -90,14 +88,12 @@ pub struct SearchState {
 /// Who plays while [`App::remote`] is set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RemoteKind {
-    /// Another device casts to our Spotify Connect device.
-    Cast,
     /// We control another device (phone, desktop app, speaker).
     Device { id: String, name: String },
 }
 
-/// Playback that is not the local queue: a cast to us, or another device
-/// we control through connect-state.
+/// Playback that is not the local queue: another device we control through
+/// connect-state.
 #[derive(Debug, Clone)]
 pub struct RemotePlayback {
     pub kind: RemoteKind,
@@ -111,14 +107,12 @@ impl RemotePlayback {
     pub fn device_name(&self) -> Option<&str> {
         match &self.kind {
             RemoteKind::Device { name, .. } => Some(name),
-            RemoteKind::Cast => None,
         }
     }
 
     fn device_id(&self) -> Option<&str> {
         match &self.kind {
             RemoteKind::Device { id, .. } => Some(id),
-            RemoteKind::Cast => None,
         }
     }
 }
@@ -126,7 +120,7 @@ impl RemotePlayback {
 /// A persistent playback problem shown as a banner (not a toast).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlaybackBlock {
-    pub reason: crate::net::audio_diag::UnavailableReason,
+    pub reason: crate::net::playback::UnavailableReason,
     pub message: String,
 }
 
@@ -194,6 +188,9 @@ pub struct App {
     pub playback_block: Option<PlaybackBlock>,
     /// Spotify Soloist, the official player, as the local audio engine.
     pub soloist: soloist::SoloistState,
+    /// Soloist plays audio here: always, except with the simulated engine
+    /// of `--mock`.
+    pub soloist_on: bool,
     skip_guard: state::SkipGuard,
     /// Playlist owner display names by username (`meta.rs`).
     pub owner_names: HashMap<String, String>,
@@ -299,62 +296,59 @@ where
 fn session_options(
     config: &Config,
     settings: &config::Settings,
-    volume: f32,
     device_id: &str,
 ) -> SessionOptions {
-    let name = if settings.device_name.trim().is_empty() {
-        config.device_name.clone()
-    } else {
-        settings.device_name.trim().to_owned()
-    };
     SessionOptions {
         client_id: config.client_id.clone(),
         device_id: Some(device_id.to_owned()),
         autoplay: settings.autoplay,
-        // With Soloist, Soloist is this computer's Connect device: never
-        // announce a second "Ferrotune", but keep the controller.
-        controller: settings.engine == config::AudioEngine::Soloist,
-        connect: (settings.connect && settings.engine != config::AudioEngine::Soloist).then(|| {
-            ConnectOptions {
-                name,
-                bitrate: settings.bitrate.into(),
-                normalisation: settings.normalisation,
-                initial_volume: volume,
-            }
-        }),
     }
 }
 
-/// The engine for the current settings (a change restarts it).
-pub fn engine_kind(mock: bool, s: &config::Settings) -> EngineKind {
+/// The engine: the simulated one for `--mock`, else the Connect controller.
+pub fn engine_kind(mock: bool) -> EngineKind {
     if mock {
         EngineKind::Mock
     } else {
-        EngineKind::Librespot(
-            s.bitrate.into(),
-            s.normalisation,
-            s.engine != config::AudioEngine::Soloist,
-        )
+        EngineKind::Controller
     }
 }
 
 /// Backends over the session: one identity, one client, one cache.
-fn build_source(config: &Config, session: &SpotifySession, store: &Store) -> DataSource {
-    let auth = Arc::new(LiveAuth::new(session.session.clone()));
-    let client = Arc::new(InternalClient::new(
-        http_client(),
-        auth.clone(),
+///
+/// The auth engine is [`NativeAuth`]: it signs every request with a DPoP
+/// proof, acquires its own client token, and announces the official desktop
+/// client's identity — not librespot's. See [`crate::net::native_auth`].
+fn build_source(
+    config: &Config,
+    session: &SpotifySession,
+    store: &Store,
+    secrets: Arc<dyn SecretStore>,
+) -> Result<DataSource> {
+    let http = http_client();
+    let auth = Arc::new(crate::net::native_auth::NativeAuth::new(
+        session.session.clone(),
+        secrets,
+        config.client_id.clone(),
+        http.clone(),
+    )?);
+    let client = Arc::new(InternalClient::with_dpop(
+        http,
+        auth.clone() as Arc<dyn crate::net::client::SessionAuth>,
         config.spclient_base.clone(),
         config.pathfinder_base.clone(),
         Some(store.clone()),
+        // Plain bearer tokens: login5 v3 tokens are not DPoP-bound.
+        None,
+        auth.nonce_state(),
     ));
     let queries = crate::net::pathfinder::Queries::load(&config.pathfinder_overrides_path());
-    DataSource::Spotify(Backend::internal(
+    Ok(DataSource::Spotify(Backend::internal(
         client,
         queries,
         Some(auth),
         Some(store.clone()),
-    ))
+    )))
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
@@ -406,10 +400,10 @@ async fn restore_session(
     // Tokens of the old Web-API releases are useless now: remove them.
     let s = secrets.clone();
     let _ = blocking(move || s.delete(KEY_LEGACY_OAUTH)).await;
-    let Some(session) = connect_stored(secrets, opts).await? else {
+    let Some(session) = connect_stored(secrets.clone(), opts).await? else {
         return Ok(None);
     };
-    let source = build_source(&config, &session, &store);
+    let source = build_source(&config, &session, &store, secrets.clone())?;
     let user = source.me().await.ok();
     Ok(Some(SessionReady {
         source,
@@ -436,14 +430,15 @@ async fn login_flow(
         &code,
         &config.redirect_uri(),
         &verifier,
+        None,
     )
     .await?;
     // The browser token is used once, to open the session; only the
     // session's reusable credentials are kept.
     let (session, creds) =
         session::connect(SessionCredentials::AccessToken(tokens.access_token), &opts).await?;
-    save_credentials(secrets, creds).await?;
-    let source = build_source(&config, &session, &store);
+    save_credentials(secrets.clone(), creds).await?;
+    let source = build_source(&config, &session, &store, secrets.clone())?;
     let user = source.me().await.ok();
     Ok(SessionReady {
         source,
@@ -578,7 +573,7 @@ impl App {
         );
         let mut app = Self {
             auth: AuthState::initial(),
-            engine_kind: engine_kind(mock, &config.settings),
+            engine_kind: engine_kind(mock),
             settings: config.settings.clone(),
             mpris_enabled: screenshot.is_none() && cfg!(target_os = "linux"),
             config,
@@ -618,6 +613,7 @@ impl App {
             local_denied: false,
             playback_block: None,
             soloist: soloist::SoloistState::default(),
+            soloist_on: !mock,
             skip_guard: state::SkipGuard::default(),
             owner_names: HashMap::new(),
             owner_requested: HashSet::new(),
@@ -699,12 +695,7 @@ impl App {
     }
 
     fn session_opts(&self) -> SessionOptions {
-        session_options(
-            &self.config,
-            &self.settings,
-            self.playback.effective_volume(),
-            &self.device_id,
-        )
+        session_options(&self.config, &self.settings, &self.device_id)
     }
 
     fn restore_task(&self) -> Task<Message> {
@@ -906,6 +897,9 @@ impl App {
         let client_id = self.config.client_id.clone();
         let pkce = oauth::Pkce::generate();
         let state = oauth::random_state();
+        // Unbound (no dpop_jkt): this token only opens the AP session, and
+        // AP login has no way to present a DPoP proof, so a bound token is
+        // refused with "Premium account required".
         let url = match oauth::authorize_url(
             &self.config.accounts_base,
             &client_id,
@@ -913,6 +907,7 @@ impl App {
             &pkce.challenge,
             &state,
             config::SCOPES,
+            None,
         ) {
             Ok(u) => u,
             Err(e) => {
@@ -1461,7 +1456,7 @@ impl App {
             TrackSource::Liked => self.liked.as_ref().map(|l| {
                 (
                     PlayContext {
-                        name: "Liked Songs".into(),
+                        name: tr("Liked Songs").into(),
                         route: Some(Route::Liked),
                     },
                     l.tracks.clone(),
@@ -1675,19 +1670,7 @@ impl App {
                 }
             }
             PlaybackEvent::Cluster(c) => return self.on_cluster(c),
-            PlaybackEvent::PreloadNext => {
-                // Gapless playback: fetch the next track now, so it starts
-                // the moment this one ends.
-                if self.remote.is_none()
-                    && self.settings.gapless
-                    && let Some(t) = self.queue.peek_next()
-                {
-                    let uri = t.uri.clone();
-                    self.engine_send(PlaybackCommand::Preload { uri });
-                }
-            }
             PlaybackEvent::SessionLost => return self.on_session_lost(),
-            PlaybackEvent::Remote(ev) => self.on_remote(ev),
             PlaybackEvent::Stopped => {
                 if self.playback.status != PlayStatus::Loading {
                     self.playback.status = PlayStatus::Stopped;
@@ -1705,7 +1688,7 @@ impl App {
     fn on_unavailable(
         &mut self,
         uri: &str,
-        reason: crate::net::audio_diag::UnavailableReason,
+        reason: crate::net::playback::UnavailableReason,
     ) -> Task<Message> {
         use state::UnavailableAction;
         tracing::debug!(
@@ -1732,18 +1715,14 @@ impl App {
                 self.reload_on_play = true;
                 let message = if reason.is_key_denied() {
                     self.local_denied = true;
-                    // Spotify's own player can play here: offer it.
-                    if !self.soloist_enabled() {
-                        self.soloist.card = true;
-                    }
                     let mut m = reason.describe().to_owned();
                     m.push_str(tr(" You can play on another device instead."));
                     m
                 } else {
                     trf(
-                        tr(
+                        tr(tr(
                             "Playback stopped: {count} songs in a row could not be played. {reason}",
-                        ),
+                        )),
                         &[
                             ("count", &(state::SkipGuard::MAX_SKIPS + 1)),
                             ("reason", &reason.describe()),
@@ -1789,7 +1768,7 @@ impl App {
                     .unwrap_or_else(|| (soloist::LOCAL_ID.to_owned(), self.settings_device_name())),
             );
         }
-        if self.local_denied || !self.settings.play_local {
+        if self.local_denied {
             return self.suggested_device();
         }
         None
@@ -1883,7 +1862,7 @@ impl App {
     fn transfer_to(&mut self, target: Option<(String, String)>) -> Task<Message> {
         use crate::net::connect_ctl::{ConnectOp, ControlCommand, PlayRequest};
         self.device_picker = false;
-        // "This computer" is the Soloist device when Soloist plays here.
+        // tr("This computer") is the Soloist device when Soloist plays here.
         let target =
             match target {
                 None if self.soloist_enabled() => {
@@ -1987,13 +1966,6 @@ impl App {
             self.soloist_active(true);
             return Task::none();
         }
-        if self
-            .remote
-            .as_ref()
-            .is_some_and(|r| r.kind == RemoteKind::Cast)
-        {
-            return Task::none();
-        }
         // Another device plays: the local player yields, as in the official app.
         if self.playback.is_playing() {
             self.engine_send(PlaybackCommand::Pause);
@@ -2080,73 +2052,7 @@ impl App {
         self.user.as_ref().map(|u| u.id.clone()).unwrap_or_default()
     }
 
-    /// Spotify Connect: another device plays through us.
-    ///
-    /// Only a track change or playback start makes Connect the active
-    /// source; volume/position/pause events for an idle Connect device
-    /// (e.g. the phone changing our volume) must not hijack the local queue.
-    fn on_remote(&mut self, ev: RemoteEvent) {
-        let now = self.now;
-        if matches!(ev, RemoteEvent::Track(_) | RemoteEvent::Playing { .. })
-            && self
-                .remote
-                .as_ref()
-                .is_none_or(|r| r.kind != RemoteKind::Cast)
-        {
-            if self.playback.is_playing() {
-                // The engine paused the local player; mirror that here.
-                let pos = self.playback.position(now);
-                self.playback.report(PlayStatus::Paused, pos, now);
-            }
-            self.remote = Some(RemotePlayback {
-                kind: RemoteKind::Cast,
-                track: None,
-                playback: Playback {
-                    volume: self.playback.volume,
-                    ..Playback::default()
-                },
-                shuffle: false,
-                repeat: Repeat::Off,
-            });
-        }
-        if matches!(ev, RemoteEvent::Stopped) {
-            if self
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.kind == RemoteKind::Cast)
-            {
-                self.remote = None;
-            }
-            return;
-        }
-        let Some(r) = self.remote.as_mut().filter(|r| r.kind == RemoteKind::Cast) else {
-            if let RemoteEvent::Volume(v) = ev {
-                tracing::debug!(volume = v, "connect volume while idle");
-            }
-            return;
-        };
-        match ev {
-            RemoteEvent::Track(t) => {
-                r.playback.duration_ms = t.duration_ms;
-                r.track = Some(remote_track(&t));
-            }
-            RemoteEvent::Playing { position_ms } => {
-                r.playback.report(PlayStatus::Playing, position_ms, now);
-            }
-            RemoteEvent::Paused { position_ms } => {
-                r.playback.report(PlayStatus::Paused, position_ms, now);
-            }
-            RemoteEvent::Position { position_ms } => {
-                let st = r.playback.status;
-                r.playback.report(st, position_ms, now);
-            }
-            RemoteEvent::Volume(v) => r.playback.volume = v.clamp(0.0, 1.0),
-            RemoteEvent::Stopped => {}
-        }
-    }
-
-    /// Control the remote playback: Spirc for a cast to us, connect-state
-    /// commands for a device we control.
+    /// Control the device we are controlling through connect-state.
     fn remote_send(&mut self, cmd: RemoteCommand) {
         use crate::net::connect_ctl::{ConnectOp, ControlCommand};
         let Some(id) = self
@@ -2154,9 +2060,6 @@ impl App {
             .as_ref()
             .and_then(|r| r.device_id().map(str::to_owned))
         else {
-            if let Some(e) = &self.engine {
-                e.send(PlaybackCommand::Remote(cmd));
-            }
             return;
         };
         // Optimistic: the next cluster push confirms or corrects it.
@@ -3078,7 +2981,10 @@ impl App {
                 self.on_soloist_key(r);
                 Task::none()
             }
-            Done::SoloistKeySaved(r) => self.on_soloist_key_saved(r),
+            Done::SoloistKeySaved(r) => {
+                self.on_soloist_key_saved(r);
+                Task::none()
+            }
             Done::AutostartLoaded(on) => {
                 self.autostart = on;
                 Task::none()
@@ -3237,23 +3143,25 @@ impl App {
                 self.nav = Nav::new(Route::Home);
             }
             "connect" => {
-                // Another device casting to us through Spotify Connect.
+                // Controlling another device through Spotify Connect.
                 self.nav = Nav::new(Route::Home);
                 tasks.push(self.navigate(Route::Artist("ar03".into())));
                 if let Ok(a) = crate::mock::artist_page("ar03")
                     && let Some(t) = a.top_tracks.first()
                 {
-                    self.on_remote(RemoteEvent::Track(RemoteTrack {
-                        uri: t.uri.clone(),
-                        name: t.name.clone(),
-                        artists: t.artists.iter().map(|a| a.name.clone()).collect(),
-                        album: t.album.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
-                        cover_url: pick_image(t.images(), 300).map(|i| i.url.clone()),
-                        duration_ms: t.duration_ms,
-                    }));
-                    self.on_remote(RemoteEvent::Playing {
-                        position_ms: 41_000,
-                    });
+                    self.set_remote_device("phone", "Pixel 8");
+                    if let Some(r) = self.remote.as_mut() {
+                        r.track = Some(remote_track(&RemoteTrack {
+                            uri: t.uri.clone(),
+                            name: t.name.clone(),
+                            artists: t.artists.iter().map(|a| a.name.clone()).collect(),
+                            album: t.album.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
+                            cover_url: pick_image(t.images(), 300).map(|i| i.url.clone()),
+                            duration_ms: t.duration_ms,
+                        }));
+                        r.playback.duration_ms = t.duration_ms;
+                        r.playback.report(PlayStatus::Playing, 41_000, self.now);
+                    }
                 }
             }
             "menu" | "shortcuts" | "rename" => {
@@ -3349,7 +3257,7 @@ impl App {
                     cluster.player = None;
                     self.local_denied = true;
                     let reason =
-                        crate::net::audio_diag::UnavailableReason::AudioKeyDenied { code: 1 };
+                        crate::net::playback::UnavailableReason::AudioKeyDenied { code: 1 };
                     self.playback_block = Some(PlaybackBlock {
                         reason,
                         message: format!(
@@ -3491,6 +3399,8 @@ mod tests {
         app.auth = AuthState::SignedIn {
             user: crate::mock::user(),
         };
+        // The simulated local engine; Soloist tests turn it back on.
+        app.soloist_on = false;
         let (h, rx) = PlaybackHandle::channel();
         app.engine = Some(h);
         let (pl, page) = crate::mock::playlist("pl01").unwrap();
@@ -3502,7 +3412,6 @@ mod tests {
     fn fake_session() -> SpotifySession {
         SpotifySession {
             session: librespot_core::Session::new(librespot_core::SessionConfig::default(), None),
-            connect: None,
             dealer: false,
         }
     }
@@ -3517,7 +3426,7 @@ mod tests {
         v
     }
 
-    fn unavailable(app: &mut App, reason: crate::net::audio_diag::UnavailableReason) {
+    fn unavailable(app: &mut App, reason: crate::net::playback::UnavailableReason) {
         let uri = app.queue.current.as_ref().unwrap().uri.clone();
         let _ = app.update(Message::Net(Net::Playback(PlaybackEvent::Unavailable {
             uri,
@@ -3527,7 +3436,7 @@ mod tests {
 
     #[tokio::test]
     async fn unavailable_tracks_skip_at_most_three_then_one_banner() {
-        use crate::net::audio_diag::UnavailableReason as R;
+        use crate::net::playback::UnavailableReason as R;
         let (mut app, mut rx, tracks) = real_app_playing();
         app.session = Some(fake_session());
         let _ = app.update(ui(Ui::PlayFrom(
@@ -3570,8 +3479,8 @@ mod tests {
 
     #[tokio::test]
     async fn audio_key_denial_stops_at_once_and_offers_a_device() {
-        use crate::net::audio_diag::UnavailableReason as R;
         use crate::net::connect_ctl::{ClusterState, DeviceKind, RemoteDevice};
+        use crate::net::playback::UnavailableReason as R;
         let (mut app, mut rx, tracks) = real_app_playing();
         app.session = Some(fake_session());
         let _ = app.update(ui(Ui::PlayFrom(
@@ -3621,7 +3530,7 @@ mod tests {
 
     #[tokio::test]
     async fn transient_key_refusal_retries_once() {
-        use crate::net::audio_diag::UnavailableReason as R;
+        use crate::net::playback::UnavailableReason as R;
         let (mut app, mut rx, tracks) = real_app_playing();
         app.session = Some(fake_session());
         let _ = app.update(ui(Ui::PlayFrom(
@@ -3763,16 +3672,14 @@ mod tests {
     }
 
     #[test]
-    fn settings_change_restarts_engine_and_routes_open() {
+    fn settings_change_routes_open() {
         let mut cfg = Config::for_tests();
         cfg.mock = false;
         let (mut app, _) = App::boot(cfg, Options::default());
         let before = app.engine_kind;
-        let _ = app.update(ui(Ui::Setting(settings::SettingChange::Quality(
-            config::Bitrate::High,
-        ))));
-        assert_ne!(app.engine_kind, before, "new engine for the new bitrate");
-        assert_eq!(app.settings.bitrate, config::Bitrate::High);
+        let _ = app.update(ui(Ui::Setting(settings::SettingChange::Autoplay(false))));
+        assert_eq!(app.engine_kind, before, "settings never restart the engine");
+        assert!(!app.settings.autoplay);
         let _ = app.update(ui(Ui::ToggleUserMenu));
         assert!(app.user_menu);
         let _ = app.update(ui(Ui::Navigate(Route::Settings)));
@@ -3803,7 +3710,6 @@ mod tests {
         // An unconnected librespot session stands in for the dead one.
         app.session = Some(SpotifySession {
             session: librespot_core::Session::new(librespot_core::SessionConfig::default(), None),
-            connect: None,
             dealer: false,
         });
         let _ = app.update(Message::Net(Net::Playback(PlaybackEvent::SessionLost)));
@@ -3814,7 +3720,7 @@ mod tests {
         // Unavailable while the session is gone must not skip the queue.
         let _ = app.update(Message::Net(Net::Playback(PlaybackEvent::Unavailable {
             uri: uri.clone(),
-            reason: crate::net::audio_diag::UnavailableReason::Unknown,
+            reason: crate::net::playback::UnavailableReason::Unknown,
         })));
         assert_eq!(app.queue.current.as_ref().unwrap().uri, uri);
         assert_eq!(app.playback.status, PlayStatus::Paused);
@@ -3966,74 +3872,6 @@ mod tests {
         assert_eq!(app.media_snapshot().loop_status, MediaLoop::Track);
     }
 
-    #[test]
-    fn preload_event_sends_the_next_track_to_the_engine() {
-        let (mut app, mut rx, tracks) = real_app_playing();
-        let _ = app.update(ui(Ui::PlayFrom(
-            TrackSource::Playlist("pl01".into()),
-            Some(0),
-        )));
-        while rx.try_recv().is_ok() {}
-        let _ = app.update(Message::Net(Net::Playback(PlaybackEvent::PreloadNext)));
-        match rx.try_recv() {
-            Ok(PlaybackCommand::Preload { uri }) => assert_eq!(uri, tracks[1].uri),
-            other => panic!("expected a preload, got {other:?}"),
-        }
-        // Repeat-one has nothing different to preload.
-        let _ = app.update(ui(Ui::CycleRepeat));
-        let _ = app.update(ui(Ui::CycleRepeat));
-        assert_eq!(app.queue.repeat, Repeat::Track);
-        while rx.try_recv().is_ok() {}
-        let _ = app.update(Message::Net(Net::Playback(PlaybackEvent::PreloadNext)));
-        assert!(rx.try_recv().is_err());
-    }
-
-    #[test]
-    fn connect_playback_takes_over_the_player_bar() {
-        let (mut app, mut rx, tracks) = real_app_playing();
-        let _ = app.update(ui(Ui::PlayFrom(
-            TrackSource::Playlist("pl01".into()),
-            Some(0),
-        )));
-        let _ = app.update(Message::Net(Net::Playback(PlaybackEvent::Playing {
-            uri: tracks[0].uri.clone(),
-            position_ms: 1_000,
-        })));
-        while rx.try_recv().is_ok() {}
-        let remote = |e| Message::Net(Net::Playback(PlaybackEvent::Remote(e)));
-        let _ = app.update(remote(RemoteEvent::Track(RemoteTrack {
-            uri: "spotify:track:remote1".into(),
-            name: "From the phone".into(),
-            artists: vec!["Someone".into()],
-            album: "Elsewhere".into(),
-            cover_url: Some("https://i.scdn.co/image/x".into()),
-            duration_ms: 200_000,
-        })));
-        let _ = app.update(remote(RemoteEvent::Playing { position_ms: 5_000 }));
-        assert_eq!(app.now_track().unwrap().name, "From the phone");
-        assert_eq!(app.media_snapshot().track.unwrap().title, "From the phone");
-        assert_eq!(
-            app.playback.status,
-            PlayStatus::Paused,
-            "local queue yields"
-        );
-        // Transport controls go to the Connect device.
-        let _ = app.update(ui(Ui::TogglePlay));
-        let _ = app.update(ui(Ui::Next));
-        let cmds: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
-        assert!(matches!(
-            cmds.as_slice(),
-            [
-                PlaybackCommand::Remote(RemoteCommand::Pause),
-                PlaybackCommand::Remote(RemoteCommand::Next)
-            ]
-        ));
-        // The phone moves playback elsewhere: back to the local queue.
-        let _ = app.update(remote(RemoteEvent::Stopped));
-        assert!(app.remote.is_none());
-        assert_eq!(app.now_track().unwrap().uri, tracks[0].uri);
-    }
-
     // ------------------------------------------------------------ soloist
 
     use crate::net::soloist::protocol::{Command as SCmd, Event as SEv};
@@ -4048,7 +3886,7 @@ mod tests {
         Vec<Track>,
     ) {
         let (mut app, rx, tracks) = real_app_playing();
-        app.settings.engine = config::AudioEngine::Soloist;
+        app.soloist_on = true;
         let (h, ctl) = SoloistHandle::channel();
         let sol = |e| Message::Net(Net::Soloist(e));
         let _ = app.update(sol(SoloistEvent::Ready(h)));
@@ -4077,25 +3915,14 @@ mod tests {
     }
 
     #[test]
-    fn soloist_turns_off_our_connect_device_and_local_player() {
-        let mut s = config::Settings {
-            engine: config::AudioEngine::Soloist,
-            ..config::Settings::default()
-        };
-        let o = session_options(&Config::for_tests(), &s, 0.5, "id");
-        assert!(o.connect.is_none(), "no second Ferrotune device");
-        assert!(o.controller, "the Connect controller stays");
-        assert!(matches!(
-            engine_kind(false, &s),
-            EngineKind::Librespot(_, _, false)
-        ));
-        s.engine = config::AudioEngine::Builtin;
-        let o = session_options(&Config::for_tests(), &s, 0.5, "id");
-        assert!(o.connect.is_some() && !o.controller);
-        assert!(matches!(
-            engine_kind(false, &s),
-            EngineKind::Librespot(_, _, true)
-        ));
+    fn soloist_is_the_only_player() {
+        let s = config::Settings::default();
+        let _ = session_options(&Config::for_tests(), &s, "id");
+        assert_eq!(engine_kind(false), EngineKind::Controller);
+        let mut cfg = Config::for_tests();
+        cfg.mock = false;
+        let (app, _) = App::boot(cfg, Options::default());
+        assert!(app.soloist_enabled());
     }
 
     #[test]
@@ -4213,7 +4040,7 @@ mod tests {
                 SCmd::Play(Some("spotify:album:al01".into()))
             ]
         );
-        // The picker lists Soloist as "This computer", not as a device.
+        // The picker lists Soloist as tr("This computer"), not as a device.
         assert!(app.is_soloist_id("soloist-device-id"));
         assert!(!app.is_soloist_id("phone"));
     }
@@ -4243,45 +4070,46 @@ mod tests {
         assert!(!app.soloist_card());
     }
 
-    #[tokio::test]
-    async fn audio_key_denied_offers_soloist_and_a_saved_key_switches_engine() {
-        use crate::net::audio_diag::UnavailableReason as R;
+    #[test]
+    fn saving_the_soloist_key_configures_the_engine() {
         let (mut app, _rx, _tracks) = real_app_playing();
-        app.session = Some(fake_session());
-        let _ = app.update(ui(Ui::PlayFrom(
-            TrackSource::Playlist("pl01".into()),
-            Some(0),
-        )));
-        unavailable(&mut app, R::AudioKeyDenied { code: 1 });
-        assert!(app.soloist_card(), "the setup card opens");
+        app.soloist_on = true;
         feed(&mut app, Done::SoloistKey(Ok(None)));
-        assert!(app.soloist.wants_key());
+        assert!(app.soloist.wants_key(), "the setup card asks for the key");
         // A bad paste is refused without touching the keyring.
         let s = |u| ui(Ui::Soloist(soloist::SoloistUi::KeyInput(u)));
         let _ = app.update(s(crate::auth::secrets::Secret::new("bad key")));
         let _ = app.update(ui(Ui::Soloist(soloist::SoloistUi::SaveKey)));
-        assert!(app.toast.as_ref().unwrap().0.contains("API key"));
-        assert_eq!(app.settings.engine, config::AudioEngine::Builtin);
-        // Saved: Soloist becomes the engine and the session is rebuilt.
+        assert!(app.toast.as_ref().unwrap().0.contains(tr("API key")));
         feed(
             &mut app,
             Done::SoloistKeySaved(Ok(crate::auth::secrets::Secret::new("good-key-123456"))),
         );
-        assert_eq!(app.settings.engine, config::AudioEngine::Soloist);
-        assert!(
-            app.session.is_none(),
-            "reconnects without our Connect device"
-        );
-        assert!(!app.local_denied);
-        assert!(matches!(
-            app.engine_kind,
-            EngineKind::Librespot(_, _, false)
-        ));
         assert!(app.soloist.has_key());
-        // Back to the built-in player.
-        let _ = app.update(ui(Ui::Soloist(soloist::SoloistUi::Enable(false))));
-        assert_eq!(app.settings.engine, config::AudioEngine::Builtin);
-        assert!(app.soloist.handle.is_none());
+        assert!(!app.soloist.wants_key());
+    }
+
+    #[test]
+    fn paste_key_takes_only_a_key_from_the_clipboard() {
+        let (mut app, _rx, _tracks) = real_app_playing();
+        app.soloist_on = true;
+        feed(&mut app, Done::SoloistKey(Ok(None)));
+        let pasted = |t: Option<&str>| {
+            ui(Ui::Soloist(soloist::SoloistUi::Pasted(
+                t.map(crate::auth::secrets::Secret::new),
+            )))
+        };
+        let _ = app.update(pasted(None));
+        assert!(app.toast.as_ref().unwrap().0.contains(tr("Paste key")));
+        assert!(app.soloist.key_input.is_none());
+        let _ = app.update(pasted(Some("two words")));
+        assert!(app.soloist.key_input.is_none(), "not a key");
+        let _ = app.update(pasted(Some("  good-key-123456\n")));
+        assert_eq!(
+            app.soloist.key_input.as_ref().map(|k| k.expose()),
+            Some("  good-key-123456\n"),
+            "kept for the save, which trims it"
+        );
     }
 
     #[test]
@@ -4303,25 +4131,12 @@ mod tests {
         );
         assert!(!app.has_stored_credentials);
 
-        // A transient failure keeps the credentials: "Log in" retries silently.
+        // A transient failure keeps the credentials: tr("Log in") retries silently.
         app.auth = AuthState::Restoring;
         feed(&mut app, Done::Restored(Err(Error::Net("offline".into()))));
         assert!(app.has_stored_credentials);
         let _ = app.update(ui(Ui::Login));
         assert_eq!(app.auth, AuthState::Connecting, "no browser for a retry");
-    }
-
-    #[test]
-    fn connect_volume_while_idle_does_not_hijack_the_player() {
-        let (mut app, _rx, _) = real_app_playing();
-        for ev in [
-            RemoteEvent::Volume(0.3),
-            RemoteEvent::Position { position_ms: 9 },
-            RemoteEvent::Paused { position_ms: 9 },
-        ] {
-            let _ = app.update(Message::Net(Net::Playback(PlaybackEvent::Remote(ev))));
-            assert!(app.remote.is_none());
-        }
     }
 
     #[test]
@@ -4380,7 +4195,7 @@ mod tests {
             format!("{} \u{2014} {}", tracks[0].artist_line(), tracks[0].name)
         );
 
-        // Tray "Pause" reaches the engine; the engine's answer updates state.
+        // Tray tr("Pause") reaches the engine; the engine's answer updates state.
         tray_cmd(&mut app, Command::PlayPause);
         assert!(matches!(rx.try_recv(), Ok(PlaybackCommand::Pause)));
         let _ = app.update(Message::Net(Net::Playback(PlaybackEvent::Paused {

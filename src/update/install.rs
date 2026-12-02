@@ -36,7 +36,7 @@ pub enum Stage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
     pub version: String,
-    /// The new main binary (what "Restart now" runs).
+    /// The new main binary (what tr("Restart now") runs).
     pub binary: PathBuf,
 }
 

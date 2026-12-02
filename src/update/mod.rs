@@ -16,10 +16,9 @@
 //!
 //! Integrity: the `.sha256` comes from the same release, so it only proves
 //! the tarball arrived intact. Releases are not signed yet (see
-//! `docs/architecture.md`, "Updates").
+//! `docs/architecture.md`, tr("Updates")).
 
 use crate::i18n::{tr, trf};
-
 pub mod download;
 pub mod extract;
 pub mod install;

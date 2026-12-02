@@ -264,10 +264,9 @@ every change, so the next view is already translated.
 
 ### Ferrotune
 
-**Library choice.** `librespot` 0.8 (`core`, `playback`, `metadata`,
-`protocol`, `connect`). One session, opened with the desktop client id after
+**Library choice.** `librespot` 0.8 (`core`, `protocol`). One session, opened with the desktop client id after
 a zero-config browser login (own PKCE implementation, `auth/oauth.rs`), carries
-audio, Spotify Connect and the session-authenticated internal APIs (spclient
+login, the Spotify Connect controller and the session-authenticated internal APIs (spclient
 protobuf, pathfinder GraphQL, over `reqwest`). The public Web API is not used.
 `mpris-server` 0.9 (zbus 5) provides MPRIS. Details in `docs/protocol.md`.
 
@@ -277,7 +276,7 @@ protobuf, pathfinder GraphQL, over `reqwest`). The public Web API is not used.
 |---|---|
 | `app/` | `mod.rs` (App, boot, update, subscription), `message.rs`, `state.rs` (Queue, Nav, Playback, backoff), `images.rs` (LRU of decoded art, 48 MB), `shortcuts.rs` (key → message), `menu.rs` (context-menu and dialog model), `playlists.rs` (optimistic playlist edits), `edit.rs` (pure edit reducers) |
 | `ui/` | `theme.rs`, `icons.rs`, `widgets.rs`, `login.rs`, `topbar.rs`, `sidebar.rs`, `home.rs`, `search.rs`, `library.rs`, `collection.rs` (playlist/album/liked), `artist.rs`, `queue.rs`, `now_playing.rs`, `menu.rs` (context menu + dialogs), `context_area.rs` (right-click position widget) |
-| `net/` | `session.rs` (librespot session, Connect device, `LiveAuth`), `client.rs` (authenticated HTTP: cache, coalescing, 429/401 handling), `tokens.rs`, `backend.rs` (Catalog/Library/Search/Home/Lyrics traits), `spclient.rs`, `pathfinder.rs`, `proto.rs` (collection2v2 codec), `types.rs` (wire → domain), `model.rs`, `paging.rs`, `playlist_edit.rs` (playlist4 change bodies), `playback.rs` (local + Connect players, mock engine), `mpris.rs`, `images.rs` |
+| `net/` | `session.rs` (librespot session, controller dealer, `LiveAuth`), `client.rs` (authenticated HTTP: cache, coalescing, 429/401 handling), `tokens.rs`, `backend.rs` (Catalog/Library/Search/Home/Lyrics traits), `spclient.rs`, `pathfinder.rs`, `proto.rs` (collection2v2 codec), `types.rs` (wire → domain), `model.rs`, `paging.rs`, `playlist_edit.rs` (playlist4 change bodies), `playback.rs` (Connect controller loop, mock engine), `mpris.rs`, `images.rs` |
 | `store/` | `mod.rs`, `schema.sql` (`entity` JSON blobs by kind/id, `kv` settings), `schema_v2.sql` (`http_cache`) |
 | `auth/` | `mod.rs` (AuthState: silent login → browser fallback), `oauth.rs` (PKCE, loopback listener, code exchange), `secrets.rs` |
 | `tray/` | `model.rs` (tray state + `Command`, pure), `sni.rs` (StatusNotifierItem via `ksni`, Linux), `stub.rs` (other OSes: no tray, not implemented), `icon.rs` (app SVG to ARGB pixmaps), `instance.rs` (single-instance Unix socket), `autostart.rs` (XDG autostart entry) |
@@ -288,7 +287,7 @@ protobuf, pathfinder GraphQL, over `reqwest`). The public Web API is not used.
 window (with a StatusNotifierWatcher present and "close to tray" on) CLOSES
 it, freeing the renderer; `app/window.rs` is the pure window state machine,
 `app/background.rs` turns its `Action`s into iced window tasks. The librespot
-session, Connect device, playback engine and MPRIS live in `App`, not in the
+session, Soloist, playback engine and MPRIS live in `App`, not in the
 window, so they keep running while hidden. The tray menu (Show/Hide,
 Play/Pause, Next, Previous, Start minimized, Quit) sends the same `Ui`
 messages as the player bar, so with a Connect device in control they control

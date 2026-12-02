@@ -1,26 +1,20 @@
 //! Settings screen: a pure reducer over [`Settings`] plus the side effects
-//! (persist to `config.json`, restart the audio engine for audio changes,
-//! measure / clear the cache).
+//! (persist to `config.json`, measure / clear the cache).
 
+use crate::i18n::{self, LangPref};
 use iced::Task;
 
-use super::{App, Done, Message, engine_kind};
-use crate::config::{Bitrate, Settings, ThemeChoice};
-use crate::i18n::{self, LangPref, tr};
+use super::{App, Done, Message};
+use crate::config::{Settings, ThemeChoice};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingChange {
-    Quality(Bitrate),
-    Normalisation(bool),
-    Gapless(bool),
     Autoplay(bool),
-    PlayLocal(bool),
-    Connect(bool),
     Theme(ThemeChoice),
     Language(LangPref),
     CloseToTray(bool),
     StartMinimized(bool),
-    /// "Check for updates automatically".
+    /// tr("Check for updates automatically").
     AutoUpdateCheck(bool),
     /// Writes or removes the XDG autostart entry (not stored in config.json).
     Autostart(bool),
@@ -34,9 +28,7 @@ pub enum SettingChange {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Effects {
     pub save: bool,
-    /// The player must be rebuilt (bitrate, normalisation).
-    pub restart_engine: bool,
-    /// Takes effect at the next session (Connect name/visibility, autoplay).
+    /// Takes effect at the next session (Connect device name, autoplay).
     pub next_session: bool,
 }
 
@@ -49,23 +41,9 @@ pub fn apply(s: &mut Settings, c: &SettingChange) -> Effects {
         ..Effects::default()
     };
     match c {
-        SettingChange::Quality(b) => {
-            e.restart_engine = s.bitrate != *b;
-            s.bitrate = *b;
-        }
-        SettingChange::Normalisation(on) => {
-            e.restart_engine = s.normalisation != *on;
-            s.normalisation = *on;
-        }
-        SettingChange::Gapless(on) => s.gapless = *on,
         SettingChange::Autoplay(on) => {
             e.next_session = s.autoplay != *on;
             s.autoplay = *on;
-        }
-        SettingChange::PlayLocal(on) => s.play_local = *on,
-        SettingChange::Connect(on) => {
-            e.next_session = s.connect != *on;
-            s.connect = *on;
         }
         SettingChange::Theme(t) => s.theme = *t,
         SettingChange::Language(l) => s.language = *l,
@@ -88,15 +66,6 @@ pub fn apply(s: &mut Settings, c: &SettingChange) -> Effects {
         SettingChange::ClearCache => e.save = false,
     }
     e
-}
-
-/// Labels of the audio quality choices, as the official client names them.
-pub fn quality_label(b: Bitrate) -> &'static str {
-    match b {
-        Bitrate::Low => tr("Normal (96 kbit/s)"),
-        Bitrate::Normal => tr("High (160 kbit/s)"),
-        Bitrate::High => tr("Very high (320 kbit/s)"),
-    }
 }
 
 impl App {
@@ -122,18 +91,6 @@ impl App {
         i18n::set_lang(self.settings.language.resolve());
         if let SettingChange::CloseToTray(on) = c {
             self.win.close_to_tray = on;
-        }
-        if fx.restart_engine {
-            // A new subscription identity restarts the engine; its `Ready`
-            // re-attaches the session.
-            self.engine_kind = engine_kind(self.is_mock(), &self.settings);
-            self.engine = None;
-            self.reload_on_play = self.queue.current.is_some();
-            let pos = self.playback.position(self.now);
-            if self.playback.is_playing() {
-                self.playback
-                    .report(super::state::PlayStatus::Paused, pos, self.now);
-            }
         }
         if c == SettingChange::DeviceNameCommit && self.soloist_enabled() {
             // Soloist's device name: restart it with the new one.
@@ -173,19 +130,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn audio_changes_restart_the_engine_only_when_different() {
-        let mut s = Settings::default();
-        let e = apply(&mut s, &SettingChange::Quality(Bitrate::High));
-        assert!(e.restart_engine && e.save);
-        assert_eq!(s.bitrate, Bitrate::High);
-        assert!(!apply(&mut s, &SettingChange::Quality(Bitrate::High)).restart_engine);
-        assert!(apply(&mut s, &SettingChange::Normalisation(true)).restart_engine);
-        let e = apply(&mut s, &SettingChange::Theme(ThemeChoice::Light));
-        assert!(!e.restart_engine && e.save);
-        assert_eq!(s.theme, ThemeChoice::Light);
-    }
-
-    #[test]
     fn device_name_is_bounded_and_saved_on_commit() {
         let mut s = Settings::default();
         let long = format!("{}\u{7}", "x".repeat(200));
@@ -205,7 +149,7 @@ mod tests {
         let mut s = Settings::default();
         assert!(s.close_to_tray && !s.start_minimized);
         let e = apply(&mut s, &SettingChange::CloseToTray(false));
-        assert!(e.save && !e.restart_engine && !s.close_to_tray);
+        assert!(e.save && !s.close_to_tray);
         assert!(apply(&mut s, &SettingChange::StartMinimized(true)).save);
         assert!(s.start_minimized);
         assert!(apply(&mut s, &SettingChange::AutoUpdateCheck(false)).save);

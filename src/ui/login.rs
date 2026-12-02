@@ -57,9 +57,9 @@ pub fn view(app: &App) -> El<'_> {
         logo,
         vspace(16.0),
         label(tr("Log in to Ferrotune"), 32.0, Color::WHITE, FONT_BOLD),
-        para(tr(
+        para(tr(tr(
             "An unofficial, lightweight Spotify client. Spotify Premium is required."
-        )),
+        ))),
         vspace(24.0),
     ]
     .spacing(8)
@@ -96,9 +96,9 @@ pub fn view(app: &App) -> El<'_> {
         }
         AuthState::WaitingForBrowser { .. } => {
             col = col
-                .push(para(tr(
+                .push(para(tr(tr(
                     "Finish logging in in your browser. This window updates automatically.",
-                )))
+                ))))
                 .push(vspace(16.0))
                 .push(pill(tr("Open browser again"), true, ui(Ui::OpenLoginUrl)))
                 .push(pill(tr("Copy login link"), false, ui(Ui::CopyLoginUrl)))

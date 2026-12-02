@@ -1,9 +1,8 @@
 //! Crate-wide error type. Every variant carries a message that is already
 //! free of secrets so it can be shown to the user or logged.
 
-use std::fmt;
-
 use crate::i18n::{tr, trf};
+use std::fmt;
 
 /// Errors grouped by origin (see docs/architecture.md §7).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -78,9 +77,9 @@ impl Error {
                 &[("seconds", s)],
             ),
             Self::QueryRejected(op) => trf(
-                tr(
+                tr(tr(
                     "Spotify changed an internal API ({operation}). Some results may be missing until Ferrotune is updated.",
-                ),
+                )),
                 &[("operation", op)],
             ),
             Self::Auth { message, .. } => message.clone(),
@@ -120,6 +119,20 @@ impl From<reqwest::Error> for Error {
             Self::Protocol(e.to_string())
         } else {
             Self::Net(e.to_string())
+        }
+    }
+}
+
+impl From<spotify_protocol::ProtocolError> for Error {
+    fn from(e: spotify_protocol::ProtocolError) -> Self {
+        use spotify_protocol::ProtocolError as PE;
+        match e {
+            PE::AuthFailed(m) => Self::auth(m),
+            PE::Token(m) => Self::auth(m),
+            PE::Connection(m) | PE::ApResolve(m) => Self::Net(m),
+            PE::NotConnected => Self::Net("session not connected".into()),
+            PE::Http(m) => Self::Net(m),
+            other => Self::Protocol(other.to_string()),
         }
     }
 }

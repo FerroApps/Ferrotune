@@ -237,7 +237,7 @@ pub enum Previous {
 pub const RESTART_THRESHOLD_MS: u32 = 3000;
 
 /// Playback queue: a context (album/playlist) in play order, plus the
-/// user's explicit "Next in queue" items which always play first.
+/// user's explicit tr("Next in queue") items which always play first.
 #[derive(Debug)]
 pub struct Queue {
     pub context: Option<PlayContext>,
@@ -404,7 +404,7 @@ impl Queue {
         if position_ms > RESTART_THRESHOLD_MS || self.order.is_empty() {
             return Previous::Restart;
         }
-        // After a "Next in queue" item, go back to the context track that was
+        // After a tr("Next in queue") item, go back to the context track that was
         // playing before it instead of skipping over it.
         if self.current_is_queued {
             let t = self.tracks[self.order[self.pos]].clone();
@@ -485,7 +485,7 @@ impl Queue {
         None
     }
 
-    /// Play the k-th "Next in queue" item now (removing items before it).
+    /// Play the k-th tr("Next in queue") item now (removing items before it).
     pub fn jump_user_queue(&mut self, k: usize) -> Option<Track> {
         if k >= self.user_queue.len() {
             return None;
@@ -495,35 +495,6 @@ impl Queue {
         self.current = Some(t.clone());
         self.current_is_queued = true;
         Some(t)
-    }
-
-    /// The track `next(true)` would play, without moving anything: used to
-    /// preload it for gapless playback. `None` when it cannot be known
-    /// (repeat-one, or a shuffle round that would be reshuffled).
-    pub fn peek_next(&self) -> Option<&Track> {
-        if self.repeat == Repeat::Track {
-            return None;
-        }
-        if let Some(t) = self.user_queue.front() {
-            return Some(t);
-        }
-        if let Some(t) = self
-            .order
-            .iter()
-            .skip(self.pos + 1)
-            .map(|&i| &self.tracks[i])
-            .find(|t| t.playable)
-        {
-            return Some(t);
-        }
-        if self.repeat == Repeat::Context && !self.shuffle {
-            return self
-                .order
-                .iter()
-                .map(|&i| &self.tracks[i])
-                .find(|t| t.playable);
-        }
-        None
     }
 
     pub fn has_next(&self) -> bool {
@@ -642,7 +613,7 @@ pub fn backoff_delay(attempt: u32, jitter: f64) -> Duration {
 
 // ------------------------------------------------------- unavailable tracks
 
-use crate::net::audio_diag::UnavailableReason;
+use crate::net::playback::UnavailableReason;
 
 /// What to do when librespot reports the current track unavailable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1005,28 +976,6 @@ mod tests {
     }
 
     #[test]
-    fn peek_next_matches_what_next_plays() {
-        let mut q = Queue::with_seed(1);
-        q.play_context(ctx(), tracks(3), Some(0));
-        assert_eq!(q.peek_next().map(|t| t.id.clone()), Some("t1".into()));
-        q.enqueue(t("queued"));
-        assert_eq!(q.peek_next().map(|t| t.id.clone()), Some("queued".into()));
-        let peeked = q.peek_next().cloned();
-        assert_eq!(q.next(true), peeked);
-        let peeked = q.peek_next().cloned();
-        assert_eq!(q.next(true), peeked);
-        // Last track: nothing, unless the context repeats.
-        q.next(true);
-        assert!(q.peek_next().is_none());
-        q.cycle_repeat();
-        assert_eq!(q.repeat, Repeat::Context);
-        assert_eq!(q.peek_next().map(|t| t.id.clone()), Some("t0".into()));
-        q.cycle_repeat();
-        assert_eq!(q.repeat, Repeat::Track);
-        assert!(q.peek_next().is_none());
-    }
-
-    #[test]
     fn jump_upcoming() {
         let mut q = Queue::with_seed(1);
         q.play_context(ctx(), tracks(5), Some(0));
@@ -1124,7 +1073,7 @@ mod tests {
 
     #[test]
     fn skip_guard_stops_after_three_and_on_key_denial() {
-        use crate::net::audio_diag::UnavailableReason as R;
+        use crate::net::playback::UnavailableReason as R;
         let mut g = SkipGuard::default();
         for i in 0..SkipGuard::MAX_SKIPS {
             assert_eq!(

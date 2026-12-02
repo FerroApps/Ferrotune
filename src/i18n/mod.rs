@@ -290,7 +290,7 @@ mod tests {
                 match c {
                     '\\' => {
                         if let Some(n) = chars.next() {
-                            lit.push(n);
+                            lit.push(if n == 'n' { '\n' } else { n });
                         }
                     }
                     '"' => {

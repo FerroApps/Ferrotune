@@ -4,11 +4,10 @@
 //! `config.json` lives at `$XDG_CONFIG_HOME/ferrotune/config.json`; it is
 //! optional and nothing in it is required to log in.
 
+use crate::i18n::{LangPref, tr, trf};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-
-use crate::i18n::{tr, trf};
 
 pub const APP_ID: &str = "dev.ferro.ferrotune";
 pub const APP_NAME: &str = "Ferrotune";
@@ -49,10 +48,9 @@ pub const SCOPES: &[&str] = &[
     "user-top-read",
 ];
 
-/// The client id the official desktop client (and librespot) uses. Taken
-/// from librespot's own `SessionConfig` so we never hard-code it.
+/// The client id the official desktop client (and librespot) uses.
 pub fn desktop_client_id() -> String {
-    librespot_core::SessionConfig::default().client_id
+    spotify_protocol::version::CLIENT_ID.to_owned()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
@@ -63,46 +61,15 @@ pub enum ThemeChoice {
     Light,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
-pub enum Bitrate {
-    #[serde(rename = "96")]
-    Low,
-    #[serde(rename = "160")]
-    #[default]
-    Normal,
-    #[serde(rename = "320")]
-    High,
-}
-
-/// Which program plays audio on this computer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AudioEngine {
-    /// librespot inside Ferrotune.
-    #[default]
-    Builtin,
-    /// Spotify Soloist, Spotify's official headless player (a separate
-    /// process, downloaded from Spotify on first use).
-    Soloist,
-}
-
 /// Values that may be set in `config.json`. All optional.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct FileConfig {
     pub redirect_port: Option<u16>,
     pub theme: Option<ThemeChoice>,
-    pub bitrate: Option<Bitrate>,
-    /// Expose Ferrotune as a Spotify Connect device (default true).
-    pub connect: Option<bool>,
-    pub normalisation: Option<bool>,
-    pub gapless: Option<bool>,
     pub autoplay: Option<bool>,
     /// Spotify Connect device name (empty = "Ferrotune on <host>").
     pub device_name: Option<String>,
-    /// Play on this computer when Spotify allows it (default true).
-    pub play_local: Option<bool>,
-    pub engine: Option<AudioEngine>,
     /// PipeWire node for Spotify Soloist (empty = default output).
     pub soloist_output: Option<String>,
     /// Spotify Soloist audio cache in MB (default 500, at least 100).
@@ -113,23 +80,17 @@ pub struct FileConfig {
     pub start_minimized: Option<bool>,
     pub auto_update_check: Option<bool>,
     /// UI language: "system" (default), "en" or "es".
-    pub language: Option<crate::i18n::LangPref>,
+    pub language: Option<LangPref>,
 }
 
 /// Preferences edited on the Settings screen. Nothing secret: they are
 /// stored in `config.json` next to the hand-edited options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
-    pub bitrate: Bitrate,
-    pub normalisation: bool,
-    pub gapless: bool,
     pub autoplay: bool,
     /// Custom Connect device name; empty = the default.
     pub device_name: String,
     pub theme: ThemeChoice,
-    pub play_local: bool,
-    pub connect: bool,
-    pub engine: AudioEngine,
     /// PipeWire node name or id for Spotify Soloist; empty = default.
     pub soloist_output: String,
     /// Spotify Soloist `--cache-size` in MB (never unlimited).
@@ -141,27 +102,21 @@ pub struct Settings {
     /// Look for new Ferrotune releases at start and every 6 hours.
     pub auto_update_check: bool,
     /// UI language (System follows the environment).
-    pub language: crate::i18n::LangPref,
+    pub language: LangPref,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            bitrate: Bitrate::Normal,
-            normalisation: false,
-            gapless: true,
             autoplay: true,
             device_name: String::new(),
             theme: ThemeChoice::Dark,
-            play_local: true,
-            connect: true,
-            engine: AudioEngine::Builtin,
             soloist_output: String::new(),
             soloist_cache_mb: crate::net::soloist::process::DEFAULT_CACHE_MB,
             close_to_tray: true,
             start_minimized: false,
             auto_update_check: true,
-            language: crate::i18n::LangPref::System,
+            language: LangPref::System,
         }
     }
 }
@@ -177,15 +132,9 @@ impl Settings {
             .unwrap_or_else(|| serde_json::json!({}));
         let v = |x: serde_json::Result<serde_json::Value>| x.unwrap_or_default();
         if let Some(m) = root.as_object_mut() {
-            m.insert("bitrate".into(), v(serde_json::to_value(self.bitrate)));
-            m.insert("normalisation".into(), self.normalisation.into());
-            m.insert("gapless".into(), self.gapless.into());
             m.insert("autoplay".into(), self.autoplay.into());
             m.insert("device_name".into(), self.device_name.clone().into());
             m.insert("theme".into(), v(serde_json::to_value(self.theme)));
-            m.insert("play_local".into(), self.play_local.into());
-            m.insert("connect".into(), self.connect.into());
-            m.insert("engine".into(), v(serde_json::to_value(self.engine)));
             m.insert("soloist_output".into(), self.soloist_output.clone().into());
             m.insert("soloist_cache_mb".into(), self.soloist_cache_mb.into());
             m.insert("close_to_tray".into(), self.close_to_tray.into());
@@ -209,11 +158,8 @@ pub struct Config {
     /// unless the hidden `FERROTUNE_CLIENT_ID` override is set.
     pub client_id: String,
     pub redirect_port: u16,
-    /// Announce a Spotify Connect device ("Ferrotune on <host>").
-    pub connect: bool,
     pub device_name: String,
     pub theme: ThemeChoice,
-    pub bitrate: Bitrate,
     /// Settings-screen values as loaded at start.
     pub settings: Settings,
     pub data_dir: PathBuf,
@@ -253,7 +199,6 @@ impl Config {
                 client_id: env("FERROTUNE_CLIENT_ID"),
                 port: env("FERROTUNE_REDIRECT_PORT").and_then(|p| p.parse().ok()),
                 theme: env("FERRO_THEME"),
-                connect: env("FERROTUNE_CONNECT").map(|v| v != "0"),
                 spclient: env("FERROTUNE_SPCLIENT_URL"),
                 pathfinder: env("FERROTUNE_PATHFINDER_URL"),
                 soloist_cdn: env("FERROTUNE_SOLOIST_CDN"),
@@ -276,9 +221,6 @@ impl Config {
             _ => file.theme.unwrap_or_default(),
         };
         let settings = Settings {
-            bitrate: file.bitrate.unwrap_or_default(),
-            normalisation: file.normalisation.unwrap_or(false),
-            gapless: file.gapless.unwrap_or(true),
             autoplay: file.autoplay.unwrap_or(true),
             device_name: file
                 .device_name
@@ -286,9 +228,6 @@ impl Config {
                 .map(|n| n.trim().chars().take(64).collect())
                 .unwrap_or_default(),
             theme,
-            play_local: file.play_local.unwrap_or(true),
-            connect: env.connect.or(file.connect).unwrap_or(true),
-            engine: file.engine.unwrap_or_default(),
             soloist_output: file
                 .soloist_output
                 .clone()
@@ -324,10 +263,8 @@ impl Config {
                 .port
                 .or(file.redirect_port)
                 .unwrap_or(DEFAULT_REDIRECT_PORT),
-            connect: env.connect.or(file.connect).unwrap_or(true),
             device_name,
             theme,
-            bitrate: file.bitrate.unwrap_or_default(),
             data_dir: paths.data_dir,
             cache_dir: paths.cache_dir,
             state_dir: paths.state_dir,
@@ -406,7 +343,6 @@ struct Env {
     client_id: Option<String>,
     port: Option<u16>,
     theme: Option<String>,
-    connect: Option<bool>,
     spclient: Option<String>,
     pathfinder: Option<String>,
     soloist_cdn: Option<String>,
@@ -515,7 +451,7 @@ mod tests {
     #[test]
     fn env_overrides_file() {
         let file: FileConfig = serde_json::from_str(
-            r#"{"client_id":"ignored","redirect_port":9000,"theme":"light","connect":false}"#,
+            r#"{"client_id":"ignored","redirect_port":9000,"theme":"light","connect":false,"bitrate":"320"}"#,
         )
         .unwrap();
         let c = Config::resolve(
@@ -532,7 +468,6 @@ mod tests {
         assert!(c.custom_client_id());
         assert_eq!(c.redirect_port, 9000);
         assert_eq!(c.theme, ThemeChoice::Light);
-        assert!(!c.connect);
         assert_eq!(c.redirect_uri(), "http://127.0.0.1:9000/login");
     }
 
@@ -552,12 +487,10 @@ mod tests {
         assert_eq!(c.client_id, "65b708073fc0480ea92a077233ca87bd");
         assert!(!c.custom_client_id());
         assert_eq!(c.redirect_uri(), "http://127.0.0.1:8898/login");
-        assert!(c.connect);
         assert_eq!(c.spclient_base, None);
         assert_eq!(c.pathfinder_base, SPOTIFY_PATHFINDER);
         assert_eq!(c.redirect_port, DEFAULT_REDIRECT_PORT);
         assert_eq!(c.theme, ThemeChoice::Dark);
-        assert_eq!(c.bitrate, Bitrate::Normal);
         assert_eq!(c.db_path(), PathBuf::from("/d/cache.sqlite3"));
     }
 
@@ -585,38 +518,41 @@ mod tests {
         // Hand-edited keys survive a save.
         std::fs::write(&path, r#"{"redirect_port": 9001, "theme": "light"}"#).unwrap();
         let s = Settings {
-            bitrate: Bitrate::High,
-            normalisation: true,
-            gapless: false,
             autoplay: false,
             device_name: "Desk".into(),
             theme: ThemeChoice::Dark,
-            play_local: false,
-            connect: true,
-            engine: AudioEngine::Soloist,
             soloist_output: "alsa_output.usb".into(),
             soloist_cache_mb: 1000,
             close_to_tray: false,
             start_minimized: true,
             auto_update_check: false,
-            language: crate::i18n::LangPref::Es,
+            language: LangPref::Es,
         };
         s.save(&path).unwrap();
         let file = read_file_config(&path);
         assert_eq!(file.redirect_port, Some(9001));
         let c = Config::resolve(file, Env::default(), paths(), false, false);
         assert_eq!(c.settings, s);
-        assert_eq!(c.bitrate, Bitrate::High);
         assert_eq!(c.device_name, "Desk");
         let raw = std::fs::read_to_string(&path).unwrap();
-        assert!(raw.contains("\"bitrate\": \"320\""), "{raw}");
-        assert!(raw.contains("\"engine\": \"soloist\""), "{raw}");
+        assert!(raw.contains("\"autoplay\": false"), "{raw}");
         assert!(raw.contains("\"language\": \"es\""), "{raw}");
         // Garbage files are replaced, not fatal.
         std::fs::write(&path, "not json").unwrap();
         s.save(&path).unwrap();
-        assert_eq!(read_file_config(&path).normalisation, Some(true));
+        assert_eq!(read_file_config(&path).autoplay, Some(false));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn removed_keys_in_old_config_files_are_ignored() {
+        let file: FileConfig = serde_json::from_str(
+            r#"{"bitrate":"320","normalisation":true,"gapless":false,"connect":false,"play_local":false,"engine":"soloist","device_name":"Desk"}"#,
+        )
+        .unwrap();
+        let c = Config::resolve(file, Env::default(), paths(), false, false);
+        assert_eq!(c.device_name, "Desk");
+        assert_eq!(c.settings.device_name, "Desk");
     }
 
     #[test]

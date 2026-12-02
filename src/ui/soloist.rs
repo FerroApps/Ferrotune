@@ -46,7 +46,8 @@ fn key_row(app: &App) -> El<'_> {
     let can_save = !value.trim().is_empty();
     row![
         outline_button(tr("Get API key"), SoloistUi::OpenKeyPage),
-        text_input(tr("Paste your Spotify Soloist API key"), value)
+        primary_button(tr("Paste key"), Some(SoloistUi::PasteKey)),
+        text_input(tr("or type it here"), value)
             .secure(true)
             .on_input(|v| msg(SoloistUi::KeyInput(crate::auth::secrets::Secret::new(v))))
             .on_submit(msg(SoloistUi::SaveKey))
@@ -62,7 +63,7 @@ fn key_row(app: &App) -> El<'_> {
 }
 
 /// Setup card: shown while Soloist needs the user (key, pairing, error),
-/// or when opened from Settings / the "audio key denied" path.
+/// or when opened from Settings.
 pub fn setup_card(app: &App) -> Option<El<'_>> {
     if !app.soloist_card() {
         return None;
@@ -70,12 +71,10 @@ pub fn setup_card(app: &App) -> Option<El<'_>> {
     let p = pal();
     let s = &app.soloist;
     let device = app.settings_device_name();
-    let (title, body, actions): (String, String, El<'_>) = if s.wants_key()
-        || (!app.soloist_enabled() && !s.has_key())
-    {
+    let (title, body, actions): (String, String, El<'_>) = if s.wants_key() || !s.has_key() {
         (
             tr("Play music on this computer").into(),
-            tr("Spotify only plays audio on this PC through its official player, Spotify Soloist. Ferrotune downloads it from Spotify and runs it for you. It needs your personal API key (Premium): create it once in Spotify for Developers and paste it here.")
+            tr("Spotify plays audio on this PC through its official player, Spotify Soloist, which needs a personal API key. It takes a minute, once:\n1. Press Get API key and sign in with your Spotify Premium account.\n2. Create the key and copy it.\n3. Come back and press Paste key.")
                 .into(),
             key_row(app),
         )
@@ -84,9 +83,7 @@ pub fn setup_card(app: &App) -> Option<El<'_>> {
             EngineStatus::NeedsPairing | EngineStatus::Pairing => (
                 tr("One last step").into(),
                 trf(
-                    tr(
-                        "Open Spotify on your phone, tap the devices icon and choose “{device}” once. Ferrotune takes over from there.",
-                    ),
+                    tr("Open Spotify on your phone, tap the devices icon and choose “{device}” once. Ferrotune takes over from there."),
                     &[("device", &device)],
                 ),
                 row![].into(),
@@ -94,24 +91,17 @@ pub fn setup_card(app: &App) -> Option<El<'_>> {
             EngineStatus::Error(_) | EngineStatus::Expired => (
                 tr("Spotify Soloist is not running").into(),
                 s.status.label(),
-                row![
-                    primary_button(tr("Try again"), Some(SoloistUi::UpdateNow)),
-                    outline_button(tr("Use the built-in player"), SoloistUi::Enable(false)),
-                ]
-                .spacing(8)
-                .into(),
+                primary_button(tr("Try again"), Some(SoloistUi::UpdateNow)),
             ),
             EngineStatus::Unsupported => (
                 "Spotify Soloist".into(),
-                tr("Spotify does not publish Soloist for this computer yet.").into(),
-                outline_button(tr("Use the built-in player"), SoloistUi::Enable(false)),
+                tr("Spotify does not publish Soloist for this computer yet. Play on another of your Spotify devices instead.")
+                    .into(),
+                row![].into(),
             ),
             EngineStatus::Ready => (
                 tr("Spotify Soloist is ready").into(),
-                trf(
-                    tr("Music plays on this computer as “{device}”."),
-                    &[("device", &device)],
-                ),
+                trf(tr("Music plays on this computer as “{device}”."), &[("device", &device)]),
                 row![].into(),
             ),
             other => (
@@ -154,38 +144,24 @@ pub fn setup_card(app: &App) -> Option<El<'_>> {
 pub fn settings_rows<'a>(
     app: &'a App,
     row_fn: fn(&'a str, Option<&'a str>, El<'a>) -> El<'a>,
-    switch: El<'a>,
 ) -> Vec<El<'a>> {
     let s = &app.soloist;
-    let mut rows = vec![row_fn(
-        tr("Play with Spotify Soloist"),
-        Some(tr(
-            "Spotify's official player plays the audio on this computer (downloaded from Spotify, needs your API key).",
-        )),
-        switch,
-    )];
-    if !app.soloist_enabled() {
-        return rows;
-    }
     let mut status = s.status.label();
     if let Some(m) = s.memory {
         status.push_str(&format!(" · {:.0} MB", m as f64 / (1024.0 * 1024.0)));
     }
-    rows.push(row_fn(
-        tr("Status"),
-        None,
+    let mut rows = vec![row_fn(
+        "Spotify Soloist",
+        Some(tr(
+            "Spotify's official player plays the audio on this computer (downloaded from Spotify, needs your API key).",
+        )),
         label(status, M.font_sm, pal().text_secondary, FONT).into(),
-    ));
+    )];
     let version = match &s.build {
-        Some(b) => trf(
-            tr("{version} · expires {date}"),
-            &[
-                (
-                    "version",
-                    &b.version.as_deref().unwrap_or(tr("unknown version")),
-                ),
-                ("date", &format_date(b.expires_unix)),
-            ],
+        Some(b) => format!(
+            "{} · expires {}",
+            b.version.as_deref().unwrap_or(tr("unknown version")),
+            format_date(b.expires_unix)
         ),
         None => tr("Not installed").into(),
     };

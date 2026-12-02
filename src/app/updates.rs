@@ -86,7 +86,7 @@ pub struct UpdaterState {
     pub checking: bool,
     pub last_check: Option<CheckStatus>,
     pub phase: Phase,
-    /// "Later" after an install: the banner hides, Settings keeps the
+    /// tr("Later") after an install: the banner hides, Settings keeps the
     /// restart button.
     pub restart_later: bool,
     abort: Option<iced::task::Handle>,

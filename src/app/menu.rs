@@ -104,7 +104,7 @@ pub struct ContextMenu {
     pub target: MenuTarget,
     /// Window coordinates of the click.
     pub at: Point,
-    /// "Add to playlist" picker expanded.
+    /// tr("Add to playlist") picker expanded.
     pub picker: bool,
 }
 
@@ -188,7 +188,7 @@ pub fn entries(target: &MenuTarget, liked: bool) -> Vec<Entry> {
             v.push(Entry::Separator);
             if *owned {
                 v.push(act(tr("Rename"), EntryMsg::RenamePlaylist(id.clone())));
-                v.push(act("Delete", EntryMsg::DeletePlaylist(id.clone())));
+                v.push(act(tr("Delete"), EntryMsg::DeletePlaylist(id.clone())));
             } else if *saved {
                 v.push(act(
                     tr("Remove from Your Library"),
@@ -271,7 +271,7 @@ mod tests {
         v.iter()
             .filter_map(|e| match e {
                 Entry::Action { label, .. } => Some(label.clone()),
-                Entry::AddToPlaylist => Some("Add to playlist".into()),
+                Entry::AddToPlaylist => Some(tr("Add to playlist").into()),
                 Entry::Separator => None,
             })
             .collect()
@@ -288,7 +288,7 @@ mod tests {
                 tr("Go to artist"),
                 tr("Go to album"),
                 tr("Save to your Liked Songs"),
-                "Add to playlist",
+                tr("Add to playlist"),
                 tr("Copy song link")
             ]
         );
@@ -326,7 +326,7 @@ mod tests {
             saved: true,
         };
         let l = labels(&entries(&own, false));
-        assert!(l.contains(&tr("Rename").to_string()) && l.contains(&"Delete".to_string()));
+        assert!(l.contains(&tr("Rename").to_string()) && l.contains(&tr("Delete").to_string()));
         let other = MenuTarget::Playlist {
             id: "p".into(),
             name: "P".into(),

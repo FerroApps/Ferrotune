@@ -761,4 +761,28 @@ pub static ES: &[(&str, &str)] = &[
         "El puerto {port} ya está en uso, así que el inicio de sesión en el navegador no puede responder. Cierra el programa que lo usa (u otro inicio de sesión de Ferrotune) e inténtalo de nuevo, o inicia Ferrotune con FERROTUNE_REDIRECT_PORT=<puerto libre>.",
     ),
     ("Ferrotune on {host}", "Ferrotune en {host}"),
+    (
+        "Spotify rejected the session (the server returned \"Premium required\", which usually means the client was not recognised). Retrying with updated credentials may fix this.",
+        "Spotify ha rechazado la sesión (el servidor respondió «Premium required», lo que suele significar que no reconoce el cliente). Reintentarlo con credenciales actualizadas puede solucionarlo.",
+    ),
+    (
+        "Spotify plays audio on this PC through its official player, Spotify Soloist, which needs a personal API key. It takes a minute, once:\n1. Press Get API key and sign in with your Spotify Premium account.\n2. Create the key and copy it.\n3. Come back and press Paste key.",
+        "Spotify reproduce el audio en este PC con su reproductor oficial, Spotify Soloist, que necesita una clave de API personal. Solo tarda un minuto, una vez:\n1. Pulsa Obtener clave de API e inicia sesión con tu cuenta Spotify Premium.\n2. Crea la clave y cópiala.\n3. Vuelve y pulsa Pegar clave.",
+    ),
+    (
+        "Spotify does not publish Soloist for this computer yet. Play on another of your Spotify devices instead.",
+        "Spotify todavía no publica Soloist para este ordenador. Reproduce en otro de tus dispositivos de Spotify.",
+    ),
+    ("Paste key", "Pegar clave"),
+    ("or type it here", "o escríbela aquí"),
+    (
+        "Copy your API key on the Spotify for Developers page first, then press Paste key.",
+        "Copia primero tu clave de API en la página de Spotify for Developers y luego pulsa Pegar clave.",
+    ),
+    (
+        "Spotify refused the session token.",
+        "Spotify ha rechazado el token de sesión.",
+    ),
+    ("Single", "Single"),
+    ("Compilation", "Recopilatorio"),
 ];

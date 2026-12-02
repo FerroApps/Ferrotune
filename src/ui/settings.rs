@@ -1,15 +1,15 @@
 //! Settings screen (avatar menu → Settings), laid out like the official
 //! client's: section titles, a label on the left, the control on the right.
 
+use crate::i18n::{LangPref, tr};
 use iced::widget::{button, column, container, row, text_input, toggler};
 use iced::{Alignment, Length, Padding};
 
 use super::theme::{self, FONT, FONT_BOLD, M, pal};
 use super::widgets::{El, bold, fill, label, secondary};
-use crate::app::settings::{SettingChange, quality_label};
+use crate::app::settings::SettingChange;
 use crate::app::{App, Ui, ui};
-use crate::config::{Bitrate, ThemeChoice};
-use crate::i18n::{LangPref, tr};
+use crate::config::ThemeChoice;
 
 fn section<'a>(title: &'a str, rows: Vec<El<'a>>) -> El<'a> {
     let mut col = column![bold(title, M.font_lg)].spacing(12);
@@ -75,56 +75,14 @@ fn format_bytes(n: u64) -> String {
 
 pub fn view(app: &App) -> El<'_> {
     let s = &app.settings;
-    let audio = section(
-        tr("Audio quality"),
-        vec![
-            setting_row(
-                tr("Streaming quality"),
-                Some(tr("Higher quality uses more data.")),
-                chips(
-                    s.bitrate,
-                    &[
-                        (Bitrate::Low, quality_label(Bitrate::Low)),
-                        (Bitrate::Normal, quality_label(Bitrate::Normal)),
-                        (Bitrate::High, quality_label(Bitrate::High)),
-                    ],
-                    SettingChange::Quality,
-                ),
-            ),
-            setting_row(
-                tr("Normalize volume"),
-                Some(tr("Set the same volume level for all songs.")),
-                switch(s.normalisation, SettingChange::Normalisation),
-            ),
-        ],
-    );
-    let mut playback_rows = super::soloist::settings_rows(
-        app,
-        setting_row,
-        toggler(app.soloist_enabled())
-            .on_toggle(|v| ui(Ui::Soloist(crate::app::soloist::SoloistUi::Enable(v))))
-            .size(20)
-            .into(),
-    );
-    playback_rows.extend([
-            setting_row(
-                tr("Gapless playback"),
-                Some(tr("Start the next song without a pause. (Crossfade is not supported.)")),
-                switch(s.gapless, SettingChange::Gapless),
-            ),
-            setting_row(
-                tr("Autoplay"),
-                Some(tr("Keep playing similar songs when your music ends (Spotify Connect).")),
-                switch(s.autoplay, SettingChange::Autoplay),
-            ),
-            setting_row(
-                tr("Play on this computer"),
-                Some(
-                    tr("When off, or when Spotify does not allow playback here, music plays on your active Spotify device."),
-                ),
-                switch(s.play_local, SettingChange::PlayLocal),
-            ),
-    ]);
+    let mut playback_rows = super::soloist::settings_rows(app, setting_row);
+    playback_rows.extend([setting_row(
+        tr("Autoplay"),
+        Some(tr(
+            "Keep playing similar songs when your music ends (Spotify Connect).",
+        )),
+        switch(s.autoplay, SettingChange::Autoplay),
+    )]);
     let playback = section(tr("Playback"), playback_rows);
     let name = text_input(&app.config.device_name, &s.device_name)
         .on_input(|v| ui(Ui::Setting(SettingChange::DeviceName(v))))
@@ -135,18 +93,11 @@ pub fn view(app: &App) -> El<'_> {
         .style(theme::search_input);
     let connect = section(
         "Spotify Connect",
-        vec![
-            setting_row(
-                tr("Show this computer to other devices"),
-                Some(tr("Lets your phone play music here.")),
-                switch(s.connect, SettingChange::Connect),
-            ),
-            setting_row(
-                tr("Device name"),
-                Some(tr("Press Enter to save.")),
-                name.into(),
-            ),
-        ],
+        vec![setting_row(
+            tr("Device name"),
+            Some(tr("Press Enter to save.")),
+            name.into(),
+        )],
     );
     let display = section(
         tr("Display"),
@@ -252,7 +203,6 @@ pub fn view(app: &App) -> El<'_> {
     container(
         column![
             row![bold(tr("Settings"), 32.0), fill()],
-            audio,
             playback,
             connect,
             display,

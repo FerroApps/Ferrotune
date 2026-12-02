@@ -1,5 +1,5 @@
 //! XDG autostart entry (`~/.config/autostart/dev.ferro.ferrotune.desktop`)
-//! written by the "Open Ferrotune at login" toggle. The file's existence is
+//! written by the tr("Open Ferrotune at login") toggle. The file's existence is
 //! the source of truth for the toggle; nothing is stored elsewhere.
 
 use crate::i18n::tr;

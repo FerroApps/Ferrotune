@@ -1,5 +1,6 @@
 //! Update banner (top of the window) and Settings → Updates.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{button, container, row, toggler};
 use iced::{Alignment, Length, Padding};
 
@@ -9,7 +10,6 @@ use super::widgets::{El, icon, label, secondary};
 use crate::app::updates::{CheckStatus, Phase, UpdateUi};
 use crate::app::{App, Message, Ui, ui};
 use crate::config::APP_NAME;
-use crate::i18n::{tr, trf};
 use crate::update::install::Stage;
 use crate::update::{self, InstallMethod};
 
@@ -239,9 +239,9 @@ pub fn settings_rows<'a>(
             _ => tr("New version"),
         };
         let hint: Option<&'a str> = match &u.method {
-            Some(InstallMethod::Cargo) => Some(tr(
+            Some(InstallMethod::Cargo) => Some(tr(tr(
                 "Installed with cargo install: update with the command shown in the banner.",
-            )),
+            ))),
             Some(InstallMethod::InstallScript(_)) | None => None,
             Some(_) => Some(tr("Ferrotune cannot update this copy itself.")),
         };
