@@ -1,5 +1,6 @@
 //! Pure state types and reducers (unit-tested without iced).
 
+use crate::i18n::{tr, trf};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -236,7 +237,7 @@ pub enum Previous {
 pub const RESTART_THRESHOLD_MS: u32 = 3000;
 
 /// Playback queue: a context (album/playlist) in play order, plus the
-/// user's explicit "Next in queue" items which always play first.
+/// user's explicit tr("Next in queue") items which always play first.
 #[derive(Debug)]
 pub struct Queue {
     pub context: Option<PlayContext>,
@@ -403,7 +404,7 @@ impl Queue {
         if position_ms > RESTART_THRESHOLD_MS || self.order.is_empty() {
             return Previous::Restart;
         }
-        // After a "Next in queue" item, go back to the context track that was
+        // After a tr("Next in queue") item, go back to the context track that was
         // playing before it instead of skipping over it.
         if self.current_is_queued {
             let t = self.tracks[self.order[self.pos]].clone();
@@ -484,7 +485,7 @@ impl Queue {
         None
     }
 
-    /// Play the k-th "Next in queue" item now (removing items before it).
+    /// Play the k-th tr("Next in queue") item now (removing items before it).
     pub fn jump_user_queue(&mut self, k: usize) -> Option<Track> {
         if k >= self.user_queue.len() {
             return None;
@@ -731,9 +732,15 @@ pub fn format_total(ms: u64) -> String {
     let s = ms / 1000;
     let (h, m, sec) = (s / 3600, (s / 60) % 60, s % 60);
     if h > 0 {
-        format!("{h} hr {m} min")
+        trf(
+            tr("{hours} hr {minutes} min"),
+            &[("hours", &h), ("minutes", &m)],
+        )
     } else {
-        format!("{m} min {sec} sec")
+        trf(
+            tr("{minutes} min {seconds} sec"),
+            &[("minutes", &m), ("seconds", &sec)],
+        )
     }
 }
 

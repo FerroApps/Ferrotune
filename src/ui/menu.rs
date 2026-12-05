@@ -1,5 +1,6 @@
 //! Context menu and modal dialogs, drawn above the main layout.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{
     Space, button, column, container, mouse_area, row, scrollable, stack, text_input,
 };
@@ -87,7 +88,7 @@ fn context_menu<'a>(app: &'a App, m: &'a ContextMenu) -> El<'a> {
                     button(
                         container(
                             row![
-                                label_text("Add to playlist"),
+                                label_text(tr("Add to playlist")),
                                 fill(),
                                 icon(arrow, 16.0, pal().text_secondary)
                             ]
@@ -138,7 +139,7 @@ fn picker<'a>(app: &'a App, target: &MenuTarget) -> El<'a> {
     };
     let lists = app.editable_playlists();
     if lists.is_empty() {
-        return container(secondary("You have no playlists yet", M.font_sm))
+        return container(secondary(tr("You have no playlists yet"), M.font_sm))
             .padding(Padding::from([8, 24]))
             .height(MENU_ROW)
             .into();
@@ -189,11 +190,12 @@ fn pill<'a>(text: &'a str, primary: bool, msg: Message) -> El<'a> {
 }
 
 fn keycaps<'a>(keys: &'a str) -> El<'a> {
-    // "Ctrl + L  or  Ctrl + K": alternatives are separated by two spaces.
+    // "Ctrl + L  or  Ctrl + K": alternatives are separated by "  or  " (the
+    // source text of HELP, not translated); the word is shown in the language.
     let mut r = row![].spacing(8).align_y(Alignment::Center);
     for (i, alt) in keys.split("  or  ").enumerate() {
         if i > 0 {
-            r = r.push(secondary("or", M.font_sm));
+            r = r.push(secondary(tr("or"), M.font_sm));
         }
         let mut combo = row![].spacing(4).align_y(Alignment::Center);
         for k in alt.split(" + ") {
@@ -209,13 +211,13 @@ fn keycaps<'a>(keys: &'a str) -> El<'a> {
 }
 
 fn shortcuts_dialog<'a>() -> El<'a> {
-    let mut col = column![bold("Keyboard shortcuts", M.font_xl)].spacing(12);
+    let mut col = column![bold(tr("Keyboard shortcuts"), M.font_xl)].spacing(12);
     for (section, rows) in HELP {
-        col = col.push(semibold(*section, M.font_lg));
+        col = col.push(semibold(tr(section), M.font_lg));
         for (keys, what) in *rows {
             col = col.push(
                 row![
-                    label(*what, M.font_md, pal().text_primary, FONT),
+                    label(tr(what), M.font_md, pal().text_primary, FONT),
                     fill(),
                     keycaps(keys)
                 ]
@@ -223,8 +225,9 @@ fn shortcuts_dialog<'a>() -> El<'a> {
             );
         }
     }
-    col = col
-        .push(row![fill(), pill("Close", false, ui(Ui::CloseOverlay))].align_y(Alignment::Center));
+    col = col.push(
+        row![fill(), pill(tr("Close"), false, ui(Ui::CloseOverlay))].align_y(Alignment::Center),
+    );
     container(col.width(480))
         .padding(24)
         .style(theme::dialog_card)
@@ -232,7 +235,7 @@ fn shortcuts_dialog<'a>() -> El<'a> {
 }
 
 fn rename_dialog<'a>(name: &'a str) -> El<'a> {
-    let input = text_input("Playlist name", name)
+    let input = text_input(tr("Playlist name"), name)
         .id(DIALOG_INPUT_ID)
         .on_input(|s| ui(Ui::DialogInput(s)))
         .on_submit(ui(Ui::DialogSubmit))
@@ -246,12 +249,12 @@ fn rename_dialog<'a>(name: &'a str) -> El<'a> {
     };
     container(
         column![
-            bold("Edit details", M.font_xl),
+            bold(tr("Edit details"), M.font_xl),
             input,
             row![
                 fill(),
-                pill("Cancel", false, ui(Ui::CloseOverlay)),
-                pill("Save", true, save)
+                pill(tr("Cancel"), false, ui(Ui::CloseOverlay)),
+                pill(tr("Save"), true, save)
             ]
             .spacing(12)
             .align_y(Alignment::Center),
@@ -267,15 +270,21 @@ fn rename_dialog<'a>(name: &'a str) -> El<'a> {
 fn delete_dialog<'a>(name: &'a str, owned: bool) -> El<'a> {
     let (title, body, action) = if owned {
         (
-            "Delete from Your Library?",
-            format!("This will delete {name} from Your Library."),
-            "Delete",
+            tr("Delete from Your Library?"),
+            trf(
+                tr("This will delete {name} from Your Library."),
+                &[("name", &name)],
+            ),
+            tr("Delete"),
         )
     } else {
         (
-            "Remove from Your Library?",
-            format!("{name} will be removed from Your Library."),
-            "Remove",
+            tr("Remove from Your Library?"),
+            trf(
+                tr("{name} will be removed from Your Library."),
+                &[("name", &name)],
+            ),
+            tr("Remove"),
         )
     };
     container(
@@ -284,7 +293,7 @@ fn delete_dialog<'a>(name: &'a str, owned: bool) -> El<'a> {
             secondary(body, M.font_md),
             row![
                 fill(),
-                pill("Cancel", false, ui(Ui::CloseOverlay)),
+                pill(tr("Cancel"), false, ui(Ui::CloseOverlay)),
                 pill(action, true, ui(Ui::DialogSubmit))
             ]
             .spacing(12)

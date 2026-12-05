@@ -1,6 +1,7 @@
 //! Spotify Soloist: the setup card (top of the main panel) and the rows of
 //! Settings > Playback.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{button, column, container, row, text_input};
 use iced::{Alignment, Length, Padding};
 
@@ -44,9 +45,9 @@ fn key_row(app: &App) -> El<'_> {
     let value = app.soloist.key_input.as_ref().map_or("", |s| s.expose());
     let can_save = !value.trim().is_empty();
     row![
-        outline_button("Get API key", SoloistUi::OpenKeyPage),
-        primary_button("Paste key", Some(SoloistUi::PasteKey)),
-        text_input("or type it here", value)
+        outline_button(tr("Get API key"), SoloistUi::OpenKeyPage),
+        primary_button(tr("Paste key"), Some(SoloistUi::PasteKey)),
+        text_input(tr("or type it here"), value)
             .secure(true)
             .on_input(|v| msg(SoloistUi::KeyInput(crate::auth::secrets::Secret::new(v))))
             .on_submit(msg(SoloistUi::SaveKey))
@@ -54,7 +55,7 @@ fn key_row(app: &App) -> El<'_> {
             .size(M.font_md)
             .width(Length::Fill)
             .style(theme::search_input),
-        primary_button("Save", can_save.then_some(SoloistUi::SaveKey)),
+        primary_button(tr("Save"), can_save.then_some(SoloistUi::SaveKey)),
     ]
     .spacing(10)
     .align_y(Alignment::Center)
@@ -72,45 +73,43 @@ pub fn setup_card(app: &App) -> Option<El<'_>> {
     let device = app.settings_device_name();
     let (title, body, actions): (String, String, El<'_>) = if s.wants_key() || !s.has_key() {
         (
-            "Play music on this computer".into(),
-            "Spotify plays audio on this PC through its official player, Spotify Soloist, \
-             which needs a personal API key. It takes a minute, once:\n\
-             1. Press Get API key and sign in with your Spotify Premium account.\n\
-             2. Create the key and copy it.\n\
-             3. Come back and press Paste key."
+            tr("Play music on this computer").into(),
+            tr("Spotify plays audio on this PC through its official player, Spotify Soloist, which needs a personal API key. It takes a minute, once:\n1. Press Get API key and sign in with your Spotify Premium account.\n2. Create the key and copy it.\n3. Come back and press Paste key.")
                 .into(),
             key_row(app),
         )
     } else {
         match &s.status {
             EngineStatus::NeedsPairing | EngineStatus::Pairing => (
-                "One last step".into(),
-                format!(
-                    "Open Spotify on your phone, tap the devices icon and choose \u{201c}{device}\u{201d} once. \
-                     Ferrotune takes over from there."
+                tr("One last step").into(),
+                trf(
+                    tr("Open Spotify on your phone, tap the devices icon and choose “{device}” once. Ferrotune takes over from there."),
+                    &[("device", &device)],
                 ),
                 row![].into(),
             ),
             EngineStatus::Error(_) | EngineStatus::Expired => (
-                "Spotify Soloist is not running".into(),
+                tr("Spotify Soloist is not running").into(),
                 s.status.label(),
-                primary_button("Try again", Some(SoloistUi::UpdateNow)),
+                primary_button(tr("Try again"), Some(SoloistUi::UpdateNow)),
             ),
             EngineStatus::Unsupported => (
                 "Spotify Soloist".into(),
-                "Spotify does not publish Soloist for this computer yet. \
-                 Play on another of your Spotify devices instead."
+                tr("Spotify does not publish Soloist for this computer yet. Play on another of your Spotify devices instead.")
                     .into(),
                 row![].into(),
             ),
             EngineStatus::Ready => (
-                "Spotify Soloist is ready".into(),
-                format!("Music plays on this computer as \u{201c}{device}\u{201d}."),
+                tr("Spotify Soloist is ready").into(),
+                trf(tr("Music plays on this computer as “{device}”."), &[("device", &device)]),
                 row![].into(),
             ),
             other => (
-                "Setting up Spotify Soloist".into(),
-                format!("{} Downloading from Spotify the first time.", other.label()),
+                tr("Setting up Spotify Soloist").into(),
+                trf(
+                    tr("{status} Downloading from Spotify the first time."),
+                    &[("status", &other.label())],
+                ),
                 row![].into(),
             ),
         }
@@ -153,41 +152,45 @@ pub fn settings_rows<'a>(
     }
     let mut rows = vec![row_fn(
         "Spotify Soloist",
-        Some(
+        Some(tr(
             "Spotify's official player plays the audio on this computer (downloaded from Spotify, needs your API key).",
-        ),
+        )),
         label(status, M.font_sm, pal().text_secondary, FONT).into(),
     )];
     let version = match &s.build {
         Some(b) => format!(
             "{} · expires {}",
-            b.version.as_deref().unwrap_or("unknown version"),
+            b.version.as_deref().unwrap_or(tr("unknown version")),
             format_date(b.expires_unix)
         ),
-        None => "Not installed".into(),
+        None => tr("Not installed").into(),
     };
     rows.push(row_fn(
-        "Version",
-        Some("Builds expire after 90 days; Ferrotune updates them from Spotify."),
+        tr("Version"),
+        Some(tr(
+            "Builds expire after 90 days; Ferrotune updates them from Spotify.",
+        )),
         row![
             secondary(version, M.font_sm),
-            outline_button("Update now", SoloistUi::UpdateNow)
+            outline_button(tr("Update now"), SoloistUi::UpdateNow)
         ]
         .spacing(12)
         .align_y(Alignment::Center)
         .into(),
     ));
     rows.push(row_fn(
-        "API key",
-        Some("Kept in the system keyring."),
-        outline_button("Replace API key", SoloistUi::ReplaceKey),
+        tr("API key"),
+        Some(tr("Kept in the system keyring.")),
+        outline_button(tr("Replace API key"), SoloistUi::ReplaceKey),
     ));
     rows.push(row_fn(
-        "Pairing",
-        Some("Choose this computer once in the Spotify app on your phone."),
-        outline_button("Re-pair", SoloistUi::Repair),
+        tr("Pairing"),
+        Some(tr(
+            "Choose this computer once in the Spotify app on your phone.",
+        )),
+        outline_button(tr("Re-pair"), SoloistUi::Repair),
     ));
-    let output = text_input("System default", &app.settings.soloist_output)
+    let output = text_input(tr("System default"), &app.settings.soloist_output)
         .on_input(|v| msg(SoloistUi::Output(v)))
         .on_submit(msg(SoloistUi::OutputCommit))
         .padding(Padding::from([8, 12]))
@@ -195,8 +198,8 @@ pub fn settings_rows<'a>(
         .width(260)
         .style(theme::search_input);
     rows.push(row_fn(
-        "Output device",
-        Some("PipeWire node name or id. Press Enter to save."),
+        tr("Output device"),
+        Some(tr("PipeWire node name or id. Press Enter to save.")),
         output.into(),
     ));
     rows

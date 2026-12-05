@@ -2,6 +2,7 @@
 //! Every edit is applied to the visible state first and rolled back from a
 //! snapshot when the server refuses it.
 
+use crate::i18n::{tr, trf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use iced::Task;
@@ -76,7 +77,7 @@ impl App {
             .is_some_and(|p| self.owns(p))
     }
 
-    /// Own playlists, for the "Add to playlist" picker.
+    /// Own playlists, for the tr("Add to playlist") picker.
     pub fn editable_playlists(&self) -> Vec<&Playlist> {
         self.library
             .playlists
@@ -121,7 +122,7 @@ impl App {
 
     pub(super) fn add_to_playlist(&mut self, id: String, track: Track) -> Task<Message> {
         if !self.owns_id(&id) {
-            self.show_toast("You can only add songs to your own playlists");
+            self.show_toast(tr("You can only add songs to your own playlists"));
             return Task::none();
         }
         let snap = self.snapshot(&id);
@@ -135,8 +136,8 @@ impl App {
         if let Some((pl, list)) = self.playlists.get_mut(&id) {
             edit::append(list, pl, std::slice::from_ref(&track));
         }
-        self.show_toast(format!("Added to {name}"));
-        self.run_edit(&id, Edit::Add(vec![track.uri]), snap, "add")
+        self.show_toast(trf(tr("Added to {name}"), &[("name", &name)]));
+        self.run_edit(&id, Edit::Add(vec![track.uri]), snap, tr("add"))
     }
 
     pub(super) fn remove_from_playlist(&mut self, id: String, index: usize) -> Task<Message> {
@@ -145,20 +146,20 @@ impl App {
             return Task::none();
         };
         if !list.indices_exact() {
-            self.show_toast(
+            self.show_toast(tr(tr(
                 "Edit this playlist in the Spotify app: it has items Ferrotune cannot show",
-            );
+            )));
             return Task::none();
         }
         let Some(t) = edit::remove_at(list, pl, index) else {
             return Task::none();
         };
-        self.show_toast("Removed from this playlist");
+        self.show_toast(tr("Removed from this playlist"));
         self.run_edit(
             &id,
             Edit::Remove(vec![(index as u32, t.uri)]),
             snap,
-            "remove",
+            tr("remove"),
         )
     }
 
@@ -168,9 +169,9 @@ impl App {
             return Task::none();
         };
         if !list.indices_exact() {
-            self.show_toast(
+            self.show_toast(tr(tr(
                 "Edit this playlist in the Spotify app: it has items Ferrotune cannot show",
-            );
+            )));
             return Task::none();
         }
         if !edit::move_to(list, from, to) {
@@ -289,7 +290,7 @@ impl App {
                 if let Some((p, _)) = self.playlists.get_mut(&id) {
                     p.name = name.clone();
                 }
-                self.run_edit(&id, Edit::Rename(name), snap, "rename")
+                self.run_edit(&id, Edit::Rename(name), snap, tr("rename"))
             }
             Some(Dialog::ConfirmDelete { id, .. }) => {
                 let Some(src) = self.source() else {
@@ -305,11 +306,15 @@ impl App {
                     Task::none()
                 };
                 let pid = id.clone();
-                self.show_toast("Removed from Your Library");
+                self.show_toast(tr("Removed from Your Library"));
                 Task::batch([
                     nav,
                     Task::perform(async move { src.delete_playlist(&pid).await }, move |r| {
-                        Message::Done(Done::PlaylistEdited(Box::new(snap.clone()), "delete", r))
+                        Message::Done(Done::PlaylistEdited(
+                            Box::new(snap.clone()),
+                            tr("delete"),
+                            r,
+                        ))
                     }),
                 ])
             }
@@ -342,9 +347,9 @@ impl App {
                     return self.fail(&e);
                 }
                 tracing::warn!(error = %e, what, "playlist edit failed");
-                self.show_toast(format!(
-                    "Could not {what}: {} Changes undone.",
-                    e.user_message()
+                self.show_toast(trf(
+                    tr("Could not {action}: {error} Changes undone."),
+                    &[("action", &tr(what)), ("error", &e.user_message())],
                 ));
                 Task::none()
             }
@@ -402,7 +407,7 @@ mod tests {
         let _ = app.update(ui(Ui::RemoveFromPlaylist("pl01".into(), 1)));
         assert_eq!(names(&app, "pl01").len(), before.len() - 1);
         assert!(!names(&app, "pl01").contains(&before[1]));
-        let _ = app.on_playlist_edited(snap, "remove", err());
+        let _ = app.on_playlist_edited(snap, tr("remove"), err());
         assert_eq!(names(&app, "pl01"), before);
         assert!(app.toast.is_some());
     }
@@ -413,7 +418,7 @@ mod tests {
         let before = names(&app, "pl01");
         let snap = app.snapshot("pl01");
         let _ = app.update(ui(Ui::RemoveFromPlaylist("pl01".into(), 0)));
-        let _ = app.on_playlist_edited(snap, "remove", Ok(()));
+        let _ = app.on_playlist_edited(snap, tr("remove"), Ok(()));
         assert_eq!(names(&app, "pl01").len(), before.len() - 1);
     }
 
@@ -456,7 +461,7 @@ mod tests {
         let _ = app2.update(ui(Ui::OpenRename("pl01".into())));
         let _ = app2.update(ui(Ui::DialogInput("X".into())));
         let _ = app2.update(ui(Ui::DialogSubmit));
-        let _ = app2.on_playlist_edited(snap2, "rename", err());
+        let _ = app2.on_playlist_edited(snap2, tr("rename"), err());
         assert_eq!(app2.library.playlists[0].name, old);
         drop(snap);
     }
@@ -490,7 +495,7 @@ mod tests {
         let _ = app.update(ui(Ui::DialogSubmit));
         assert_eq!(app.library.playlists.len(), n - 1);
         assert!(app.playlists.get("pl01").is_none());
-        let _ = app.on_playlist_edited(snap, "delete", err());
+        let _ = app.on_playlist_edited(snap, tr("delete"), err());
         assert_eq!(app.library.playlists.len(), n);
         assert!(app.playlists.get("pl01").is_some());
     }

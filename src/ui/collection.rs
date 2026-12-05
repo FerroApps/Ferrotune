@@ -1,11 +1,13 @@
 //! Playlist, album and Liked Songs views: gradient header + track table.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{column, container, row};
 use iced::{Alignment, Color, Length, Padding};
 
 use super::icons::Icon;
 use super::menu::click_menu;
 use super::theme::{self, M};
+use super::widgets::count_songs;
 use super::widgets::{
     El, TableOpts, action_band, art, artist_links, big_play, error_box, header, hover_icon,
     icon_button, liked_art, loading, meta_line, secondary, semibold, track_table,
@@ -102,10 +104,15 @@ pub fn playlist<'a>(app: &'a App, id: &'a str) -> El<'a> {
             }))
             .into(),
         secondary(
-            format!(
-                "{} songs, {}",
-                pl.total_tracks.max(list.total),
-                format_total(total_ms(&list.tracks))
+            trf(
+                tr("{songs}, {duration}"),
+                &[
+                    (
+                        "songs",
+                        &count_songs(u64::from(pl.total_tracks.max(list.total))),
+                    ),
+                    ("duration", &format_total(total_ms(&list.tracks))),
+                ],
             ),
             M.font_sm,
         )
@@ -113,7 +120,7 @@ pub fn playlist<'a>(app: &'a App, id: &'a str) -> El<'a> {
     ]);
     let src = TrackSource::Playlist(id.to_owned());
     let footer = list.has_more().then(|| {
-        container(secondary("Scroll to load more…", M.font_sm))
+        container(secondary(tr("Scroll to load more…"), M.font_sm))
             .padding(16)
             .into()
     });
@@ -121,7 +128,7 @@ pub fn playlist<'a>(app: &'a App, id: &'a str) -> El<'a> {
         header(
             tint,
             super::widgets::playlist_art(app, pl, M.art_header),
-            "Playlist",
+            tr("Playlist"),
             pl.name.clone(),
             Some(pl.description.clone()),
             meta
@@ -157,10 +164,12 @@ pub fn album<'a>(app: &'a App, id: &'a str) -> El<'a> {
             .into(),
         secondary(a.year(), M.font_sm).into(),
         secondary(
-            format!(
-                "{} songs, {}",
-                a.tracks.len(),
-                format_total(total_ms(&a.tracks))
+            trf(
+                tr("{songs}, {duration}"),
+                &[
+                    ("songs", &count_songs(a.tracks.len() as u64)),
+                    ("duration", &format_total(total_ms(&a.tracks))),
+                ],
             ),
             M.font_sm,
         )
@@ -218,7 +227,7 @@ pub fn liked(app: &App) -> El<'_> {
         secondary(format!("{} songs", list.total), M.font_sm).into(),
     ]);
     let footer = list.has_more().then(|| {
-        container(secondary("Scroll to load more…", M.font_sm))
+        container(secondary(tr("Scroll to load more…"), M.font_sm))
             .padding(16)
             .into()
     });
@@ -226,8 +235,8 @@ pub fn liked(app: &App) -> El<'_> {
         header(
             tint,
             liked_art(M.art_header),
-            "Playlist",
-            "Liked Songs".into(),
+            tr("Playlist"),
+            tr("Liked Songs").into(),
             None,
             meta
         ),

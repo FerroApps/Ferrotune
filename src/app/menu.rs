@@ -1,6 +1,7 @@
 //! Context menus and dialogs: the pure model (what the menu offers for a
 //! target) so it can be unit-tested without iced.
 
+use crate::i18n::{tr, trf};
 use iced::Point;
 
 use super::message::Ui;
@@ -12,7 +13,7 @@ pub enum MenuTarget {
     Track {
         track: Track,
         /// `(playlist id, index)` when the row is in a playlist the user owns
-        /// and the index is exact (so "Remove from this playlist" applies).
+        /// and the index is exact (so tr("Remove from this playlist") applies).
         removable_from: Option<(String, usize)>,
     },
     Album {
@@ -103,7 +104,7 @@ pub struct ContextMenu {
     pub target: MenuTarget,
     /// Window coordinates of the click.
     pub at: Point,
-    /// "Add to playlist" picker expanded.
+    /// tr("Add to playlist") picker expanded.
     pub picker: bool,
 }
 
@@ -121,75 +122,84 @@ pub fn entries(target: &MenuTarget, liked: bool) -> Vec<Entry> {
         } => {
             if track.playable {
                 v.push(act(
-                    "Add to queue",
+                    tr("Add to queue"),
                     EntryMsg::Enqueue(Box::new(track.clone())),
                 ));
                 v.push(Entry::Separator);
             }
             for a in track.artists.iter().take(3) {
                 let label = if track.artists.len() > 1 {
-                    format!("Go to artist: {}", a.name)
+                    trf(tr("Go to artist: {artist}"), &[("artist", &a.name)])
                 } else {
-                    "Go to artist".to_owned()
+                    tr("Go to artist").to_owned()
                 };
                 v.push(act(&label, EntryMsg::GoToArtist(a.id.clone())));
             }
             if let Some(al) = &track.album {
-                v.push(act("Go to album", EntryMsg::GoToAlbum(al.id.clone())));
+                v.push(act(tr("Go to album"), EntryMsg::GoToAlbum(al.id.clone())));
             }
             v.push(Entry::Separator);
             v.push(act(
                 if liked {
-                    "Remove from your Liked Songs"
+                    tr("Remove from your Liked Songs")
                 } else {
-                    "Save to your Liked Songs"
+                    tr("Save to your Liked Songs")
                 },
                 EntryMsg::ToggleLike(Box::new(track.clone())),
             ));
             v.push(Entry::AddToPlaylist);
             if let Some((pl, i)) = removable_from {
                 v.push(act(
-                    "Remove from this playlist",
+                    tr("Remove from this playlist"),
                     EntryMsg::RemoveFromPlaylist(pl.clone(), *i),
                 ));
             }
             v.push(Entry::Separator);
-            v.push(act("Copy song link", EntryMsg::CopyLink(target.link())));
+            v.push(act(tr("Copy song link"), EntryMsg::CopyLink(target.link())));
         }
         MenuTarget::Album { id, artists } => {
             for a in artists.iter().take(3) {
                 let label = if artists.len() > 1 {
-                    format!("Go to artist: {}", a.name)
+                    trf(tr("Go to artist: {artist}"), &[("artist", &a.name)])
                 } else {
-                    "Go to artist".to_owned()
+                    tr("Go to artist").to_owned()
                 };
                 v.push(act(&label, EntryMsg::GoToArtist(a.id.clone())));
             }
-            v.push(act("Go to album", EntryMsg::GoToAlbum(id.clone())));
+            v.push(act(tr("Go to album"), EntryMsg::GoToAlbum(id.clone())));
             v.push(Entry::Separator);
-            v.push(act("Copy album link", EntryMsg::CopyLink(target.link())));
+            v.push(act(
+                tr("Copy album link"),
+                EntryMsg::CopyLink(target.link()),
+            ));
         }
         MenuTarget::Artist { id } => {
-            v.push(act("Go to artist", EntryMsg::GoToArtist(id.clone())));
+            v.push(act(tr("Go to artist"), EntryMsg::GoToArtist(id.clone())));
             v.push(Entry::Separator);
-            v.push(act("Copy artist link", EntryMsg::CopyLink(target.link())));
+            v.push(act(
+                tr("Copy artist link"),
+                EntryMsg::CopyLink(target.link()),
+            ));
         }
         MenuTarget::Playlist {
             id, owned, saved, ..
         } => {
-            v.push(act("Play", EntryMsg::PlayPlaylist(id.clone())));
+            v.push(act(tr("Play"), EntryMsg::PlayPlaylist(id.clone())));
             v.push(Entry::Separator);
             if *owned {
-                v.push(act("Rename", EntryMsg::RenamePlaylist(id.clone())));
-                v.push(act("Delete", EntryMsg::DeletePlaylist(id.clone())));
+                v.push(act(tr("Rename"), EntryMsg::RenamePlaylist(id.clone())));
+                v.push(act(tr("Delete"), EntryMsg::DeletePlaylist(id.clone())));
             } else if *saved {
                 v.push(act(
-                    "Remove from Your Library",
+                    tr("Remove from Your Library"),
                     EntryMsg::DeletePlaylist(id.clone()),
                 ));
             }
             v.push(Entry::Separator);
-            v.push(act("Copy playlist link", EntryMsg::CopyLink(target.link())));
+            v.push(act(
+                tr("Copy playlist link"),
+                EntryMsg::CopyLink(target.link()),
+            ));
         }
     }
     v
@@ -247,7 +257,7 @@ mod tests {
                 .collect(),
             album: Some(AlbumRef {
                 id: "al1".into(),
-                name: "Album".into(),
+                name: tr("Album").into(),
                 images: vec![],
             }),
             duration_ms: 1000,
@@ -261,7 +271,7 @@ mod tests {
         v.iter()
             .filter_map(|e| match e {
                 Entry::Action { label, .. } => Some(label.clone()),
-                Entry::AddToPlaylist => Some("Add to playlist".into()),
+                Entry::AddToPlaylist => Some(tr("Add to playlist").into()),
                 Entry::Separator => None,
             })
             .collect()
@@ -274,22 +284,22 @@ mod tests {
         assert_eq!(
             l,
             [
-                "Add to queue",
-                "Go to artist",
-                "Go to album",
-                "Save to your Liked Songs",
-                "Add to playlist",
-                "Copy song link"
+                tr("Add to queue"),
+                tr("Go to artist"),
+                tr("Go to album"),
+                tr("Save to your Liked Songs"),
+                tr("Add to playlist"),
+                tr("Copy song link")
             ]
         );
         let liked = labels(&entries(&t, true));
-        assert!(liked.contains(&"Remove from your Liked Songs".to_string()));
+        assert!(liked.contains(&tr("Remove from your Liked Songs").to_string()));
     }
 
     #[test]
     fn remove_from_playlist_only_for_removable_rows() {
         let plain = MenuTarget::track(&track(true, 1), None);
-        assert!(!labels(&entries(&plain, false)).contains(&"Remove from this playlist".into()));
+        assert!(!labels(&entries(&plain, false)).contains(&tr("Remove from this playlist").into()));
         let own = MenuTarget::track(&track(true, 1), Some(("pl".into(), 3)));
         let e = entries(&own, false);
         assert!(e.iter().any(|e| matches!(
@@ -302,7 +312,7 @@ mod tests {
     fn unplayable_track_cannot_be_queued_and_many_artists_are_listed() {
         let t = MenuTarget::track(&track(false, 2), None);
         let l = labels(&entries(&t, false));
-        assert!(!l.contains(&"Add to queue".to_string()));
+        assert!(!l.contains(&tr("Add to queue").to_string()));
         assert!(l.contains(&"Go to artist: Artist 0".to_string()));
         assert!(l.contains(&"Go to artist: Artist 1".to_string()));
     }
@@ -316,7 +326,7 @@ mod tests {
             saved: true,
         };
         let l = labels(&entries(&own, false));
-        assert!(l.contains(&"Rename".to_string()) && l.contains(&"Delete".to_string()));
+        assert!(l.contains(&tr("Rename").to_string()) && l.contains(&tr("Delete").to_string()));
         let other = MenuTarget::Playlist {
             id: "p".into(),
             name: "P".into(),
@@ -324,8 +334,8 @@ mod tests {
             saved: true,
         };
         let l = labels(&entries(&other, false));
-        assert!(!l.contains(&"Rename".to_string()));
-        assert!(l.contains(&"Remove from Your Library".to_string()));
+        assert!(!l.contains(&tr("Rename").to_string()));
+        assert!(l.contains(&tr("Remove from Your Library").to_string()));
         let unsaved = MenuTarget::Playlist {
             id: "p".into(),
             name: "P".into(),
@@ -333,7 +343,7 @@ mod tests {
             saved: false,
         };
         let l = labels(&entries(&unsaved, false));
-        assert_eq!(l, ["Play", "Copy playlist link"]);
+        assert_eq!(l, [tr("Play"), tr("Copy playlist link")]);
     }
 
     #[test]

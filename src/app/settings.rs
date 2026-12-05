@@ -1,6 +1,7 @@
 //! Settings screen: a pure reducer over [`Settings`] plus the side effects
 //! (persist to `config.json`, measure / clear the cache).
 
+use crate::i18n::{self, LangPref};
 use iced::Task;
 
 use super::{App, Done, Message};
@@ -10,9 +11,10 @@ use crate::config::{Settings, ThemeChoice};
 pub enum SettingChange {
     Autoplay(bool),
     Theme(ThemeChoice),
+    Language(LangPref),
     CloseToTray(bool),
     StartMinimized(bool),
-    /// "Check for updates automatically".
+    /// tr("Check for updates automatically").
     AutoUpdateCheck(bool),
     /// Writes or removes the XDG autostart entry (not stored in config.json).
     Autostart(bool),
@@ -44,6 +46,7 @@ pub fn apply(s: &mut Settings, c: &SettingChange) -> Effects {
             s.autoplay = *on;
         }
         SettingChange::Theme(t) => s.theme = *t,
+        SettingChange::Language(l) => s.language = *l,
         SettingChange::CloseToTray(on) => s.close_to_tray = *on,
         SettingChange::StartMinimized(on) => s.start_minimized = *on,
         SettingChange::AutoUpdateCheck(on) => s.auto_update_check = *on,
@@ -84,6 +87,8 @@ impl App {
             return self.set_autostart(on);
         }
         let fx = apply(&mut self.settings, &c);
+        // Views are rebuilt on every update, so the new language shows at once.
+        i18n::set_lang(self.settings.language.resolve());
         if let SettingChange::CloseToTray(on) = c {
             self.win.close_to_tray = on;
         }
@@ -91,7 +96,9 @@ impl App {
             // Soloist's device name: restart it with the new one.
             self.soloist_configure();
         } else if fx.next_session {
-            self.show_toast("Applies the next time Ferrotune connects to Spotify.");
+            self.show_toast(i18n::tr(
+                "Applies the next time Ferrotune connects to Spotify.",
+            ));
         }
         if !fx.save {
             return Task::none();

@@ -5,7 +5,7 @@
 //! Connect controller only; it never plays audio or announces a Connect
 //! device. Audio comes from the Soloist daemon:
 //!
-//! * transport, seek, volume, shuffle, repeat and "Add to queue" go to
+//! * transport, seek, volume, shuffle, repeat and tr("Add to queue") go to
 //!   Soloist's WebSocket API;
 //! * a context started at a given track goes through the Connect
 //!   controller to the Soloist device (the WebSocket `play` command takes
@@ -13,6 +13,7 @@
 //!   yet, `play` with the track or context URI is the fallback;
 //! * the player bar and MPRIS follow Soloist's own events.
 
+use crate::i18n::{tr, trf};
 use iced::Task;
 
 use super::state::{PlayStatus, Playback, Repeat};
@@ -157,7 +158,7 @@ pub fn ws_commands(op: &ConnectOp, id_known: bool) -> Option<Vec<Command>> {
                 v
             }
         },
-        // Picking "This computer": the official way is a transfer; without
+        // Picking tr("This computer"): the official way is a transfer; without
         // the device id, ask Soloist to become the active device.
         ConnectOp::Transfer(_) if id_known => return None,
         ConnectOp::Transfer(_) => vec![Command::Activate],
@@ -376,9 +377,9 @@ impl App {
                 if let Err(e) = crate::auth::oauth::open_browser(crate::net::soloist::API_KEY_PAGE)
                 {
                     tracing::warn!(error = %e, "could not open a browser");
-                    self.show_toast(format!(
-                        "Open {} in your browser.",
-                        crate::net::soloist::API_KEY_PAGE
+                    self.show_toast(trf(
+                        tr("Open {page} in your browser."),
+                        &[("page", &crate::net::soloist::API_KEY_PAGE)],
                     ));
                 }
                 Task::none()
@@ -399,7 +400,7 @@ impl App {
                     .is_none()
                 {
                     self.show_toast(
-                        "Copy your API key on the Spotify for Developers page first, then press Paste key.",
+                        tr("Copy your API key on the Spotify for Developers page first, then press Paste key."),
                     );
                     return Task::none();
                 }
@@ -414,7 +415,7 @@ impl App {
                     .map(|s| s.expose().to_owned())
                     .unwrap_or_default();
                 let Some(key) = normalize_api_key(&raw) else {
-                    self.show_toast("That does not look like a Spotify Soloist API key.");
+                    self.show_toast(tr("That does not look like a Spotify Soloist API key."));
                     return Task::none();
                 };
                 if self.is_mock() {
@@ -629,7 +630,7 @@ impl App {
         self.remote.as_mut()
     }
 
-    /// "Add to queue" while Soloist plays: tracks go to its queue.
+    /// tr("Add to queue") while Soloist plays: tracks go to its queue.
     pub(super) fn soloist_enqueue(&mut self, uri: &str) -> bool {
         if !self.soloist_playing_here() || !uri.starts_with("spotify:track:") {
             return false;

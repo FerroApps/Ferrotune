@@ -9,6 +9,7 @@
 //! reusable credentials (keyring) and its login5 tokens are the only
 //! credentials Ferrotune holds. No developer-dashboard app is involved.
 
+use crate::i18n::{tr, trf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
@@ -142,9 +143,12 @@ pub fn parse_callback(request_line: &str, expected_state: &str) -> Callback {
     }
     if let Some(e) = error {
         return Callback::Failed(Error::auth(if e == "access_denied" {
-            "Login was cancelled in the browser.".to_owned()
+            tr("Login was cancelled in the browser.").to_owned()
         } else {
-            format!("Spotify rejected the login ({e}).")
+            trf(
+                tr("Spotify rejected the login ({reason})."),
+                &[("reason", &e)],
+            )
         }));
     }
     match code {
@@ -153,10 +157,17 @@ pub fn parse_callback(request_line: &str, expected_state: &str) -> Callback {
     }
 }
 
-const CALLBACK_HTML: &str = "<!doctype html><html><head><meta charset=utf-8><title>Ferrotune</title>\
-<style>body{background:#121212;color:#fff;font-family:sans-serif;display:flex;align-items:center;\
-justify-content:center;height:100vh;margin:0}</style></head><body><div><h1>You're logged in</h1>\
-<p>You can close this tab and return to Ferrotune.</p></div></body></html>";
+/// The page the browser shows after a successful login (localised).
+fn callback_html() -> String {
+    format!(
+        "<!doctype html><html><head><meta charset=utf-8><title>Ferrotune</title>\
+<style>body{{background:#121212;color:#fff;font-family:sans-serif;display:flex;align-items:center;\
+justify-content:center;height:100vh;margin:0}}</style></head><body><div><h1>{title}</h1>\
+<p>{hint}</p></div></body></html>",
+        title = tr("You're logged in"),
+        hint = tr("You can close this tab and return to Ferrotune.")
+    )
+}
 
 /// Per-connection limit for the browser to send its request line.
 const READ_TIMEOUT: Duration = Duration::from_secs(2);
@@ -164,13 +175,17 @@ const READ_TIMEOUT: Duration = Duration::from_secs(2);
 /// What to tell the user when the login port cannot be opened.
 pub fn port_busy_message(port: u16, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::AddrInUse {
-        format!(
-            "Port {port} is already in use, so the browser login cannot report back. \
-             Close the program using it (or another Ferrotune login) and try again, \
-             or start Ferrotune with FERROTUNE_REDIRECT_PORT=<free port>."
+        trf(
+            tr(
+                "Port {port} is already in use, so the browser login cannot report back. Close the program using it (or another Ferrotune login) and try again, or start Ferrotune with FERROTUNE_REDIRECT_PORT=<free port>.",
+            ),
+            &[("port", &port)],
         )
     } else {
-        format!("Can't listen on 127.0.0.1:{port} for the browser login ({e}).")
+        trf(
+            tr("Can't listen on 127.0.0.1:{port} for the browser login ({error})."),
+            &[("port", &port), ("error", e)],
+        )
     }
 }
 
@@ -192,7 +207,7 @@ pub async fn wait_for_callback(
     let listener = TcpListener::from_std(listener)?;
     tokio::time::timeout(timeout, accept_loop(listener, &expected_state))
         .await
-        .map_err(|_| Error::auth("Timed out waiting for the browser login."))?
+        .map_err(|_| Error::auth(tr("Timed out waiting for the browser login.")))?
 }
 
 async fn read_request_line(sock: &mut tokio::net::TcpStream) -> Option<String> {
@@ -225,11 +240,11 @@ async fn accept_loop(listener: TcpListener, expected_state: &str) -> Result<Secr
             .unwrap_or_default();
         let result = parse_callback(&line, expected_state);
         let (status, body) = match &result {
-            Callback::Code(_) => ("200 OK", CALLBACK_HTML.to_owned()),
+            Callback::Code(_) => ("200 OK", callback_html()),
             Callback::Ignore(status) => (*status, String::new()),
             Callback::Failed(e) => (
                 "400 Bad Request",
-                format!("Login failed: {}", e.user_message()),
+                trf(tr("Login failed: {error}"), &[("error", &e.user_message())]),
             ),
         };
         let resp = format!(

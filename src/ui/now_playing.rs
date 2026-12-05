@@ -1,5 +1,6 @@
 //! Bottom "now playing" bar: track info, transport, seek bar, volume.
 
+use crate::i18n::tr;
 use iced::widget::{button, column, container, row, slider};
 use iced::{Alignment, Color, Length};
 
@@ -46,7 +47,7 @@ pub fn view(app: &App) -> El<'_> {
                 .is_some_and(|r| r.device_name().is_none())
             {
                 info = info.push(label(
-                    "Playing via Spotify Connect",
+                    tr("Playing via Spotify Connect"),
                     M.font_xs,
                     p.accent,
                     theme::FONT_SEMIBOLD,

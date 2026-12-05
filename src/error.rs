@@ -1,6 +1,7 @@
 //! Crate-wide error type. Every variant carries a message that is already
 //! free of secrets so it can be shown to the user or logged.
 
+use crate::i18n::{tr, trf};
 use std::fmt;
 
 /// Errors grouped by origin (see docs/architecture.md §7).
@@ -61,25 +62,32 @@ impl Error {
     /// Short message suitable for a toast or an inline error.
     pub fn user_message(&self) -> String {
         match self {
-            Self::Net(_) => "Can't reach Spotify. Check your connection.".into(),
-            Self::Protocol(_) => "Spotify sent an unexpected response.".into(),
+            Self::Net(_) => tr("Can't reach Spotify. Check your connection.").into(),
+            Self::Protocol(_) => tr("Spotify sent an unexpected response.").into(),
             Self::Http { status: 403, .. } => {
-                "Spotify refused the request (a Premium account is required).".into()
+                tr("Spotify refused the request (a Premium account is required).").into()
             }
-            Self::Http { status: 404, .. } => "That item is not available.".into(),
-            Self::Http { status, .. } => format!("Spotify returned an error ({status})."),
-            Self::RateLimited(s) => {
-                format!("Spotify is limiting requests. Try again in {s}s.")
-            }
-            Self::QueryRejected(op) => format!(
-                "Spotify changed an internal API ({op}). Some results may be missing until Ferrotune is updated."
+            Self::Http { status: 404, .. } => tr("That item is not available.").into(),
+            Self::Http { status, .. } => trf(
+                tr("Spotify returned an error ({status})."),
+                &[("status", status)],
+            ),
+            Self::RateLimited(s) => trf(
+                tr("Spotify is limiting requests. Try again in {seconds}s."),
+                &[("seconds", s)],
+            ),
+            Self::QueryRejected(op) => trf(
+                tr(tr(
+                    "Spotify changed an internal API ({operation}). Some results may be missing until Ferrotune is updated.",
+                )),
+                &[("operation", op)],
             ),
             Self::Auth { message, .. } => message.clone(),
-            Self::Store(_) => "The local cache could not be read.".into(),
-            Self::Keyring(m) => format!("System keyring unavailable: {m}"),
-            Self::Io(_) => "A local file operation failed.".into(),
-            Self::Playback(m) => format!("Playback failed: {m}"),
-            Self::Cancelled => "Cancelled.".into(),
+            Self::Store(_) => tr("The local cache could not be read.").into(),
+            Self::Keyring(m) => trf(tr("System keyring unavailable: {detail}"), &[("detail", m)]),
+            Self::Io(_) => tr("A local file operation failed.").into(),
+            Self::Playback(m) => trf(tr("Playback failed: {detail}"), &[("detail", m)]),
+            Self::Cancelled => tr("Cancelled.").into(),
         }
     }
 }

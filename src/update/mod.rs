@@ -16,8 +16,9 @@
 //!
 //! Integrity: the `.sha256` comes from the same release, so it only proves
 //! the tarball arrived intact. Releases are not signed yet (see
-//! `docs/architecture.md`, "Updates").
+//! `docs/architecture.md`, tr("Updates")).
 
+use crate::i18n::{tr, trf};
 pub mod download;
 pub mod extract;
 pub mod install;
@@ -131,19 +132,24 @@ impl UpdateError {
     /// One sentence for the banner / settings.
     pub fn user_message(&self) -> String {
         match self {
-            Self::Net(_) => "Could not reach GitHub. Check your connection.".into(),
-            Self::Http(s) => format!("GitHub returned an error ({s})."),
-            Self::RateLimited(_) => "GitHub is limiting update checks. Try again later.".into(),
-            Self::Release(_) => "The release on GitHub is not in the expected format.".into(),
-            Self::TooLarge => "The download is larger than allowed.".into(),
+            Self::Net(_) => tr("Could not reach GitHub. Check your connection.").into(),
+            Self::Http(s) => trf(tr("GitHub returned an error ({status})."), &[("status", s)]),
+            Self::RateLimited(_) => tr("GitHub is limiting update checks. Try again later.").into(),
+            Self::Release(_) => tr("The release on GitHub is not in the expected format.").into(),
+            Self::TooLarge => tr("The download is larger than allowed.").into(),
             Self::Checksum => {
-                "The download is damaged (checksum mismatch). Nothing was changed.".into()
+                tr("The download is damaged (checksum mismatch). Nothing was changed.").into()
             }
-            Self::Archive(_) => "The downloaded archive is not valid. Nothing was changed.".into(),
-            Self::BlockedUrl(_) => "The download link points to an unexpected host.".into(),
+            Self::Archive(_) => {
+                tr("The downloaded archive is not valid. Nothing was changed.").into()
+            }
+            Self::BlockedUrl(_) => tr("The download link points to an unexpected host.").into(),
             Self::Unsupported(m) => m.clone(),
-            Self::Io(m) => format!("Could not install the update: {m}"),
-            Self::Cancelled => "Update cancelled.".into(),
+            Self::Io(m) => trf(
+                tr("Could not install the update: {detail}"),
+                &[("detail", m)],
+            ),
+            Self::Cancelled => tr("Update cancelled.").into(),
         }
     }
 }

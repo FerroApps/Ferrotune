@@ -7,6 +7,7 @@ pub mod auth;
 pub mod config;
 pub mod desktop;
 pub mod error;
+pub mod i18n;
 pub mod logging;
 pub mod mock;
 pub mod net;

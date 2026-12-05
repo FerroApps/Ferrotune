@@ -14,6 +14,7 @@
 //!    icon and `installed-version`; the caller then runs
 //!    [`refresh_desktop_caches`].
 
+use crate::i18n::tr;
 use std::path::{Path, PathBuf};
 
 use super::download::{self, MAX_DOWNLOAD};
@@ -35,7 +36,7 @@ pub enum Stage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Installed {
     pub version: String,
-    /// The new main binary (what "Restart now" runs).
+    /// The new main binary (what tr("Restart now") runs).
     pub binary: PathBuf,
 }
 
@@ -72,7 +73,7 @@ pub async fn run(
 ) -> Result<Installed, UpdateError> {
     let assets = select_assets(release, CRATE, std::env::consts::OS, std::env::consts::ARCH)
         .ok_or_else(|| {
-            UpdateError::Unsupported("This release has no build for this system.".into())
+            UpdateError::Unsupported(tr("This release has no build for this system.").into())
         })?;
     if assets.archive.size > MAX_DOWNLOAD {
         return Err(UpdateError::TooLarge);

@@ -1,10 +1,12 @@
-//! Left "Your Library" panel with filter chips.
+//! Left tr("Your Library") panel with filter chips.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{button, column, container, row, scrollable};
 use iced::{Alignment, Length, Padding};
 
 use super::icons::Icon;
 use super::theme::{self, FONT, M, pal};
+use super::widgets::count_songs;
 use super::widgets::{El, art, bold, clipped, fill, hover_icon, icon, label, liked_art, secondary};
 use crate::app::menu::MenuTarget;
 use crate::app::state::{LibraryFilter, Route};
@@ -89,7 +91,7 @@ pub fn view(app: &App) -> El<'_> {
                     pal().text_secondary,
                     pal().text_primary
                 ),
-                bold("Your Library", M.font_lg)
+                bold(tr("Your Library"), M.font_lg)
             ]
             .spacing(12)
             .align_y(Alignment::Center)
@@ -120,9 +122,9 @@ pub fn view(app: &App) -> El<'_> {
         );
     }
     for (name, kind) in [
-        ("Playlists", LibraryFilter::Playlists),
-        ("Albums", LibraryFilter::Albums),
-        ("Artists", LibraryFilter::Artists),
+        (tr("Playlists"), LibraryFilter::Playlists),
+        (tr("Albums"), LibraryFilter::Albums),
+        (tr("Artists"), LibraryFilter::Artists),
     ] {
         if f == LibraryFilter::All || f == kind {
             chips = chips.push(chip(name, kind, f));
@@ -135,8 +137,11 @@ pub fn view(app: &App) -> El<'_> {
         list = list.push(item(
             app,
             liked_art(M.art_sidebar),
-            "Liked Songs",
-            format!("Playlist • {} songs", lib.liked_total),
+            tr("Liked Songs"),
+            trf(
+                tr("Playlist • {songs}"),
+                &[("songs", &count_songs(u64::from(lib.liked_total)))],
+            ),
             Route::Liked,
             None,
         ));
@@ -145,11 +150,14 @@ pub fn view(app: &App) -> El<'_> {
                 app,
                 super::widgets::playlist_art(app, p, M.art_sidebar),
                 if p.name.trim().is_empty() {
-                    "Playlist"
+                    tr("Playlist")
                 } else {
                     p.name.as_str()
                 },
-                format!("Playlist • {}", app.owner_label(&p.owner)),
+                trf(
+                    tr("Playlist • {owner}"),
+                    &[("owner", &app.owner_label(&p.owner))],
+                ),
                 Route::Playlist(p.id.clone()),
                 Some(app.playlist_target(p)),
             ));
@@ -161,7 +169,7 @@ pub fn view(app: &App) -> El<'_> {
                 app,
                 sidebar_art(app, &a.images, false, Icon::Disc),
                 &a.name,
-                format!("Album • {}", a.artist_line()),
+                trf(tr("Album • {artists}"), &[("artists", &a.artist_line())]),
                 Route::Album(a.id.clone()),
                 Some(MenuTarget::album(a)),
             ));
@@ -173,7 +181,7 @@ pub fn view(app: &App) -> El<'_> {
                 app,
                 sidebar_art(app, &a.images, true, Icon::User),
                 &a.name,
-                "Artist".into(),
+                tr("Artist").into(),
                 Route::Artist(a.id.clone()),
                 Some(MenuTarget::artist(a)),
             ));

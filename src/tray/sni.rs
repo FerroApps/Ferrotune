@@ -1,5 +1,6 @@
 //! StatusNotifierItem tray (KDE Plasma and other modern panels) via `ksni`.
 
+use crate::i18n::tr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -89,14 +90,14 @@ impl ksni::Tray for SniTray {
             }
             .into(),
             StandardItem {
-                label: "Next".into(),
+                label: tr("Next").into(),
                 enabled: m.has_track(),
                 activate: Box::new(|t: &mut Self| t.send(Command::Next)),
                 ..Default::default()
             }
             .into(),
             StandardItem {
-                label: "Previous".into(),
+                label: tr("Previous").into(),
                 enabled: m.has_track(),
                 activate: Box::new(|t: &mut Self| t.send(Command::Previous)),
                 ..Default::default()
@@ -104,7 +105,7 @@ impl ksni::Tray for SniTray {
             .into(),
             MenuItem::Separator,
             CheckmarkItem {
-                label: "Start minimized to tray".into(),
+                label: tr("Start minimized to tray").into(),
                 checked: m.start_minimized,
                 activate: Box::new(|t: &mut Self| t.send(Command::ToggleStartMinimized)),
                 ..Default::default()
@@ -112,7 +113,7 @@ impl ksni::Tray for SniTray {
             .into(),
             MenuItem::Separator,
             StandardItem {
-                label: "Quit Ferrotune".into(),
+                label: tr("Quit Ferrotune").into(),
                 activate: Box::new(|t: &mut Self| t.send(Command::Quit)),
                 ..Default::default()
             }
@@ -240,12 +241,12 @@ mod tests {
         assert_eq!(
             labels(&t.menu()),
             [
-                "Hide Ferrotune",
-                "Play",
-                "Next",
-                "Previous",
-                "Start minimized to tray",
-                "Quit Ferrotune"
+                tr("Hide Ferrotune"),
+                tr("Play"),
+                tr("Next"),
+                tr("Previous"),
+                tr("Start minimized to tray"),
+                tr("Quit Ferrotune")
             ]
         );
         let (t, _rx) = tray(TrayModel {
@@ -255,8 +256,8 @@ mod tests {
             ..Default::default()
         });
         let l = labels(&t.menu());
-        assert_eq!(l[0], "Show Ferrotune");
-        assert_eq!(l[1], "Pause");
+        assert_eq!(l[0], tr("Show Ferrotune"));
+        assert_eq!(l[1], tr("Pause"));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Top bar: back/forward, home, search pill, account.
 
+use crate::i18n::tr;
 use iced::widget::{button, container, row, text_input};
 
 use iced::{Alignment, Length, Padding};
@@ -56,7 +57,7 @@ pub fn view(app: &App) -> El<'_> {
     .style(theme::round_dark)
     .on_press(ui(Ui::Navigate(Route::Home)));
 
-    let search = text_input("What do you want to play?", &app.search.query)
+    let search = text_input(tr("What do you want to play?"), &app.search.query)
         .id(SEARCH_ID)
         .on_input(|q| ui(Ui::SearchInput(q)))
         .on_submit(ui(Ui::SearchSubmit))
@@ -148,16 +149,16 @@ pub fn user_menu(app: &App) -> El<'_> {
     let me = app.user.as_ref().map(|u| u.id.clone()).unwrap_or_default();
     let mut col = column![].spacing(0);
     if !me.is_empty() {
-        col = col.push(item("Profile", Ui::Navigate(Route::Profile(me))));
+        col = col.push(item(tr("Profile"), Ui::Navigate(Route::Profile(me))));
     }
     col = col
-        .push(item("Settings", Ui::Navigate(Route::Settings)))
+        .push(item(tr("Settings"), Ui::Navigate(Route::Settings)))
         .push(
             container(Space::new().height(1))
                 .width(Length::Fill)
                 .style(theme::separator),
         )
-        .push(item("Log out", Ui::Logout));
+        .push(item(tr("Log out"), Ui::Logout));
     let panel = container(col.padding(4))
         .width(196)
         .style(theme::menu_panel);

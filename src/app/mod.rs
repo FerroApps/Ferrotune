@@ -16,6 +16,7 @@ pub mod state;
 pub mod updates;
 pub mod window;
 
+use crate::i18n::{tr, trf};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -453,7 +454,7 @@ async fn reconnect_session(
 ) -> Result<SpotifySession> {
     connect_stored(secrets, opts)
         .await?
-        .ok_or_else(|| Error::revoked(crate::auth::SILENT_LOGIN_REJECTED))
+        .ok_or_else(|| Error::revoked(crate::auth::silent_login_rejected()))
 }
 
 /// Keyboard shortcuts and window resizes. Key presses a widget handled
@@ -1455,7 +1456,7 @@ impl App {
             TrackSource::Liked => self.liked.as_ref().map(|l| {
                 (
                     PlayContext {
-                        name: "Liked Songs".into(),
+                        name: tr("Liked Songs").into(),
                         route: Some(Route::Liked),
                     },
                     l.tracks.clone(),
@@ -1473,7 +1474,7 @@ impl App {
             TrackSource::Search => self.search.results.as_ref().map(|r| {
                 (
                     PlayContext {
-                        name: format!("Search: {}", r.query),
+                        name: trf(tr("Search: {query}"), &[("query", &r.query)]),
                         route: Some(Route::Search),
                     },
                     r.tracks.clone(),
@@ -1516,7 +1517,7 @@ impl App {
             position_ms,
         };
         if !self.is_mock() && self.session.is_none() {
-            self.show_toast("Connecting to Spotify audio…");
+            self.show_toast(tr("Connecting to Spotify audio…"));
         }
         self.engine_send(cmd);
     }
@@ -1553,7 +1554,7 @@ impl App {
             // A reconnect is already pending (or we are logged out).
             return Task::none();
         }
-        self.show_toast("Connection to Spotify lost. Reconnecting…");
+        self.show_toast(tr("Connection to Spotify lost. Reconnecting…"));
         self.schedule_audio_reconnect(&Error::Net("audio session lost".into()))
     }
 
@@ -1598,7 +1599,7 @@ impl App {
         };
         match self.queue.play_context(ctx, tracks, index) {
             Some(t) => self.start_track(t, 0),
-            None => self.show_toast("Nothing playable here."),
+            None => self.show_toast(tr("Nothing playable here.")),
         }
         Task::none()
     }
@@ -1702,7 +1703,10 @@ impl App {
                 }
             }
             UnavailableAction::Skip => {
-                self.show_toast(format!("{} Skipping.", reason.describe()));
+                self.show_toast(trf(
+                    tr("{reason} Skipping."),
+                    &[("reason", &reason.describe())],
+                ));
                 self.advance(false);
             }
             UnavailableAction::Stop(reason) => {
@@ -1712,13 +1716,17 @@ impl App {
                 let message = if reason.is_key_denied() {
                     self.local_denied = true;
                     let mut m = reason.describe().to_owned();
-                    m.push_str(" You can play on another device instead.");
+                    m.push_str(tr(" You can play on another device instead."));
                     m
                 } else {
-                    format!(
-                        "Playback stopped: {} songs in a row could not be played. {}",
-                        state::SkipGuard::MAX_SKIPS + 1,
-                        reason.describe()
+                    trf(
+                        tr(tr(
+                            "Playback stopped: {count} songs in a row could not be played. {reason}",
+                        )),
+                        &[
+                            ("count", &(state::SkipGuard::MAX_SKIPS + 1)),
+                            ("reason", &reason.describe()),
+                        ],
                     )
                 };
                 tracing::warn!(?reason, "playback stopped");
@@ -1791,7 +1799,7 @@ impl App {
         let track = index.and_then(|i| tracks.get(i)).or_else(|| tracks.first());
         let user = self.username();
         let Some(context_uri) = context_uri(src, &user, track.map(|t| t.uri.as_str())) else {
-            self.show_toast("Nothing playable here.");
+            self.show_toast(tr("Nothing playable here."));
             return Task::none();
         };
         if self.playback.is_playing() {
@@ -1854,7 +1862,7 @@ impl App {
     fn transfer_to(&mut self, target: Option<(String, String)>) -> Task<Message> {
         use crate::net::connect_ctl::{ConnectOp, ControlCommand, PlayRequest};
         self.device_picker = false;
-        // "This computer" is the Soloist device when Soloist plays here.
+        // tr("This computer") is the Soloist device when Soloist plays here.
         let target =
             match target {
                 None if self.soloist_enabled() => {
@@ -2517,12 +2525,12 @@ impl App {
                 Task::none()
             }
             Ui::Enqueue(t) if self.soloist_enqueue(&t.uri) => {
-                self.show_toast("Added to queue");
+                self.show_toast(tr("Added to queue"));
                 Task::none()
             }
             Ui::Enqueue(t) => {
                 self.queue.enqueue(t);
-                self.show_toast("Added to queue");
+                self.show_toast(tr("Added to queue"));
                 Task::none()
             }
             Ui::ToggleLike(t) => {
@@ -2536,9 +2544,9 @@ impl App {
                     self.liked_ids.remove(&t.id);
                 }
                 self.show_toast(if saved {
-                    "Added to Liked Songs"
+                    tr("Added to Liked Songs")
                 } else {
-                    "Removed from Liked Songs"
+                    tr("Removed from Liked Songs")
                 });
                 let id = t.id.clone();
                 Task::perform(
@@ -2574,7 +2582,7 @@ impl App {
             Ui::CopyLoginUrl => {
                 if let AuthState::WaitingForBrowser { url } = &self.auth {
                     let url = url.clone();
-                    self.show_toast("Login link copied");
+                    self.show_toast(tr("Login link copied"));
                     return iced::clipboard::write(url);
                 }
                 Task::none()
@@ -2649,7 +2657,7 @@ impl App {
                 Task::none()
             }
             Ui::CopyLink(link) => {
-                self.show_toast("Link copied to clipboard");
+                self.show_toast(tr("Link copied to clipboard"));
                 iced::clipboard::write(link)
             }
             Ui::NewPlaylist => self.new_playlist(),
@@ -2742,7 +2750,7 @@ impl App {
             }
             Done::Profile(Ok(user)) => {
                 if !user.is_premium() && !self.is_mock() {
-                    self.show_toast("Spotify Premium is required for playback.");
+                    self.show_toast(tr("Spotify Premium is required for playback."));
                 }
                 self.auth = AuthState::SignedIn { user: user.clone() };
                 self.user = Some(user.clone());
@@ -3010,7 +3018,7 @@ impl App {
             }
             Done::CacheCleared(r) => {
                 match r {
-                    Ok(()) => self.show_toast("Cache cleared"),
+                    Ok(()) => self.show_toast(tr("Cache cleared")),
                     Err(e) => self.show_toast(e.user_message()),
                 }
                 self.measure_cache()
@@ -3018,13 +3026,16 @@ impl App {
             Done::SettingsSaved(r) => {
                 if let Err(e) = r {
                     tracing::warn!(error = %e, "settings not saved");
-                    self.show_toast("Could not save the settings");
+                    self.show_toast(tr("Could not save the settings"));
                 }
                 Task::none()
             }
             Done::ConnectSent(Err(e)) => {
                 tracing::warn!(error = %e, "connect command failed");
-                self.show_toast(format!("Could not reach the device: {}", e.user_message()));
+                self.show_toast(trf(
+                    tr("Could not reach the device: {error}"),
+                    &[("error", &e.user_message())],
+                ));
                 self.engine_send(PlaybackCommand::RefreshDevices);
                 Task::none()
             }
@@ -4029,7 +4040,7 @@ mod tests {
                 SCmd::Play(Some("spotify:album:al01".into()))
             ]
         );
-        // The picker lists Soloist as "This computer", not as a device.
+        // The picker lists Soloist as tr("This computer"), not as a device.
         assert!(app.is_soloist_id("soloist-device-id"));
         assert!(!app.is_soloist_id("phone"));
     }
@@ -4069,7 +4080,7 @@ mod tests {
         let s = |u| ui(Ui::Soloist(soloist::SoloistUi::KeyInput(u)));
         let _ = app.update(s(crate::auth::secrets::Secret::new("bad key")));
         let _ = app.update(ui(Ui::Soloist(soloist::SoloistUi::SaveKey)));
-        assert!(app.toast.as_ref().unwrap().0.contains("API key"));
+        assert!(app.toast.as_ref().unwrap().0.contains(tr("API key")));
         feed(
             &mut app,
             Done::SoloistKeySaved(Ok(crate::auth::secrets::Secret::new("good-key-123456"))),
@@ -4089,7 +4100,7 @@ mod tests {
             )))
         };
         let _ = app.update(pasted(None));
-        assert!(app.toast.as_ref().unwrap().0.contains("Paste key"));
+        assert!(app.toast.as_ref().unwrap().0.contains(tr("Paste key")));
         assert!(app.soloist.key_input.is_none());
         let _ = app.update(pasted(Some("two words")));
         assert!(app.soloist.key_input.is_none(), "not a key");
@@ -4110,17 +4121,17 @@ mod tests {
         app.auth = AuthState::Restoring;
         feed(
             &mut app,
-            Done::Restored(Err(Error::revoked(crate::auth::SILENT_LOGIN_REJECTED))),
+            Done::Restored(Err(Error::revoked(crate::auth::silent_login_rejected()))),
         );
         assert_eq!(
             app.auth,
             AuthState::SignedOut {
-                error: Some(crate::auth::SILENT_LOGIN_REJECTED.into())
+                error: Some(crate::auth::silent_login_rejected().into())
             }
         );
         assert!(!app.has_stored_credentials);
 
-        // A transient failure keeps the credentials: "Log in" retries silently.
+        // A transient failure keeps the credentials: tr("Log in") retries silently.
         app.auth = AuthState::Restoring;
         feed(&mut app, Done::Restored(Err(Error::Net("offline".into()))));
         assert!(app.has_stored_credentials);
@@ -4184,7 +4195,7 @@ mod tests {
             format!("{} \u{2014} {}", tracks[0].artist_line(), tracks[0].name)
         );
 
-        // Tray "Pause" reaches the engine; the engine's answer updates state.
+        // Tray tr("Pause") reaches the engine; the engine's answer updates state.
         tray_cmd(&mut app, Command::PlayPause);
         assert!(matches!(rx.try_recv(), Ok(PlaybackCommand::Pause)));
         let _ = app.update(Message::Net(Net::Playback(PlaybackEvent::Paused {

@@ -236,6 +236,26 @@ pub struct FerroTheme { pub palette: Palette, pub metrics: Metrics, pub dark: bo
   requested screen, captures it with `iced::window::screenshot`, writes a PNG
   and exits. Used to produce PR screenshots under Xvfb.
 
+## 12. Translations (i18n)
+
+`src/i18n/`: English (the strings in the code) and Spanish (`es.rs`, one
+`(english, spanish)` pair per string). No crate: `tr("…")` returns the
+translation for the current language, `trf(tr("{name} …"), &[("name", &v)])`
+fills `{name}` placeholders. The language is one global (`set_lang`), read
+from Settings → Language (System / English / Español, stored in
+`config.json` as `language`) and set in `main` before the first view and on
+every change, so the next view is already translated.
+
+* Whole sentences with placeholders; plurals are separate strings chosen in code
+  (`ui::widgets::count_songs`).
+* Translated where the text is shown: views, menus, toasts, settings, tray,
+  update banner, error `user_message()`s, audio diagnosis, login page.
+  Not translated: logs, protocol strings, persisted route/filter names, ids,
+  brands, and content that comes from Spotify.
+* Tests (`i18n::tests`): unique keys, no empty values, placeholders match,
+  every `tr("…")` literal under `src/` has a Spanish entry, shortcut help is
+  covered. A new string without an entry fails `cargo test`.
+
 ## 11. App-specific sections (app-specific)
 
 * Protocol client design and library choice → `docs/protocol.md`.

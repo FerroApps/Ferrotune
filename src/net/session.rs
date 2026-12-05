@@ -12,6 +12,7 @@
 //!   user's devices. No zeroconf/mDNS discovery and no extra credentials are
 //!   involved.
 
+use crate::i18n::{tr, trf};
 use std::fmt;
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
@@ -157,23 +158,33 @@ pub fn classify_login_failure(message: &str) -> Option<LoginFailure> {
     })
 }
 
-pub const PREMIUM_REQUIRED: &str = "Spotify rejected the session (the server returned \"Premium required\", which usually means the client was not recognised). Retrying with updated credentials may fix this.";
+/// Shown when Spotify refuses the account for playback.
+pub fn premium_required() -> &'static str {
+    tr(
+        "Spotify rejected the session (the server returned \"Premium required\", which usually means the client was not recognised). Retrying with updated credentials may fix this.",
+    )
+}
 
 fn map_connect_error(e: &librespot_core::Error, stored: bool) -> Error {
     use librespot_core::error::ErrorKind;
     match classify_login_failure(&e.error.to_string()) {
         Some(LoginFailure::BadCredentials) if stored => {
-            return Error::revoked(crate::auth::SILENT_LOGIN_REJECTED);
+            return Error::revoked(crate::auth::silent_login_rejected());
         }
         Some(LoginFailure::BadCredentials) => {
-            return Error::auth("Spotify refused the login (bad credentials). Please try again.");
+            return Error::auth(tr(
+                "Spotify refused the login (bad credentials). Please try again.",
+            ));
         }
-        Some(LoginFailure::PremiumRequired) => return Error::auth(PREMIUM_REQUIRED),
+        Some(LoginFailure::PremiumRequired) => return Error::auth(premium_required()),
         Some(LoginFailure::Transient) => {
             return Error::Net("Spotify could not complete the login right now".into());
         }
         Some(LoginFailure::Other) => {
-            return Error::auth(format!("Spotify refused the login: {}", e.error));
+            return Error::auth(trf(
+                tr("Spotify refused the login: {reason}"),
+                &[("reason", &e.error)],
+            ));
         }
         None => {}
     }
@@ -181,7 +192,7 @@ fn map_connect_error(e: &librespot_core::Error, stored: bool) -> Error {
         ErrorKind::Unavailable | ErrorKind::DeadlineExceeded => {
             Error::Net("could not reach Spotify's access points".into())
         }
-        _ => Error::auth(format!("Spotify login failed: {e}")),
+        _ => Error::auth(trf(tr("Spotify login failed: {error}"), &[("error", &e)])),
     }
 }
 
@@ -311,7 +322,7 @@ async fn pre_authenticate(
                             code,
                             spotify_proto::keyexchange::ErrorCode::PremiumAccountRequired
                         ) {
-                            return Err(Error::auth(PREMIUM_REQUIRED));
+                            return Err(Error::auth(premium_required()));
                         }
                         if matches!(code, spotify_proto::keyexchange::ErrorCode::BadCredentials) {
                             return Err(Error::revoked(
@@ -446,7 +457,7 @@ impl TokenSource for LiveAuth {
         Box::pin(async move {
             let session = self.current()?;
             if session.is_invalid() {
-                return Err(Error::Net("the Spotify session is reconnecting".into()));
+                return Err(Error::Net(tr("the Spotify session is reconnecting").into()));
             }
 
             // Get the stored credential and username from the librespot
@@ -463,7 +474,12 @@ impl TokenSource for LiveAuth {
                 .login5
                 .auth_token(&auth_data, &username, client_token.as_deref())
                 .await
-                .map_err(|e| Error::auth(format!("could not get a session token: {e}")))?;
+                .map_err(|e| {
+                    Error::auth(trf(
+                        tr("could not get a session token: {error}"),
+                        &[("error", &e)],
+                    ))
+                })?;
 
             let left = if t.is_expired() {
                 Duration::from_secs(1)
@@ -570,7 +586,7 @@ mod tests {
         }
         let premium = map_connect_error(&failed("Premium account required"), true);
         assert!(!premium.is_revoked());
-        assert_eq!(premium.user_message(), PREMIUM_REQUIRED);
+        assert_eq!(premium.user_message(), premium_required());
         assert!(!map_connect_error(&failed("Travel restriction"), true).is_revoked());
         let down = librespot_core::Error::unavailable("x");
         assert!(matches!(map_connect_error(&down, true), Error::Net(_)));

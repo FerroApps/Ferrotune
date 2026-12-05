@@ -13,6 +13,7 @@
 //! Parsing and request bodies are pure and unit-tested; the HTTP calls go
 //! through [`InternalClient`] (wiremock-tested).
 
+use crate::i18n::tr;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -126,7 +127,7 @@ fn clamp_ms(v: i64) -> u32 {
 }
 
 /// Turn a cluster into what the UI needs. `own_id` is our Connect device id
-/// (left out of the list: "This computer" is shown separately).
+/// (left out of the list: tr("This computer") is shown separately).
 pub fn parse_cluster(c: &Cluster, own_id: &str) -> ClusterState {
     let active = Some(c.active_device_id.clone()).filter(|s| !s.is_empty());
     let mut devices: Vec<RemoteDevice> = c
@@ -143,7 +144,7 @@ pub fn parse_cluster(c: &Cluster, own_id: &str) -> ClusterState {
             RemoteDevice {
                 id: id.clone(),
                 name: if d.name.trim().is_empty() {
-                    "Unknown device".into()
+                    tr("Unknown device").into()
                 } else {
                     d.name.clone()
                 },
@@ -510,7 +511,7 @@ mod tests {
         };
         t.metadata.insert("title".into(), "Song".into());
         t.metadata.insert("artist_name".into(), "Band".into());
-        t.metadata.insert("album_title".into(), "Album".into());
+        t.metadata.insert("album_title".into(), tr("Album").into());
         t.metadata
             .insert("image_url".into(), "spotify:image:ab67616d0000b273".into());
         c.player_state = Some(PlayerState {

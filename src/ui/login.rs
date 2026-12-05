@@ -1,6 +1,7 @@
-//! Login screen: one "Log in" button that opens accounts.spotify.com in the
+//! Login screen: one tr("Log in") button that opens accounts.spotify.com in the
 //! browser (like the official desktop app), and the waiting state.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Color, Length, Padding};
 
@@ -55,8 +56,10 @@ pub fn view(app: &App) -> El<'_> {
     let mut col = column![
         logo,
         vspace(16.0),
-        label("Log in to Ferrotune", 32.0, Color::WHITE, FONT_BOLD),
-        para("An unofficial, lightweight Spotify client. Spotify Premium is required."),
+        label(tr("Log in to Ferrotune"), 32.0, Color::WHITE, FONT_BOLD),
+        para(tr(tr(
+            "An unofficial, lightweight Spotify client. Spotify Premium is required."
+        ))),
         vspace(24.0),
     ]
     .spacing(8)
@@ -68,17 +71,17 @@ pub fn view(app: &App) -> El<'_> {
             col = col.push(
                 row![
                     icon(Icon::Loader, 18.0, pal().text_secondary),
-                    secondary("Connecting…", M.font_md)
+                    secondary(tr("Connecting…"), M.font_md)
                 ]
                 .spacing(8)
                 .align_y(Alignment::Center),
             );
         }
         AuthState::SignedOut { error } => {
-            col = col.push(pill("Log in", true, ui(Ui::Login)));
+            col = col.push(pill(tr("Log in"), true, ui(Ui::Login)));
             col = col.push(vspace(8.0));
             col = col.push(para(
-                "Your browser opens accounts.spotify.com. Approve the login there and come back: there is nothing to set up.",
+                tr("Your browser opens accounts.spotify.com. Approve the login there and come back: there is nothing to set up."),
             ));
             if let Some(e) = error {
                 col = col.push(vspace(8.0)).push(
@@ -93,34 +96,34 @@ pub fn view(app: &App) -> El<'_> {
         }
         AuthState::WaitingForBrowser { .. } => {
             col = col
-                .push(para(
+                .push(para(tr(tr(
                     "Finish logging in in your browser. This window updates automatically.",
-                ))
+                ))))
                 .push(vspace(16.0))
-                .push(pill("Open browser again", true, ui(Ui::OpenLoginUrl)))
-                .push(pill("Copy login link", false, ui(Ui::CopyLoginUrl)))
-                .push(pill("Cancel", false, ui(Ui::CancelLogin)));
+                .push(pill(tr("Open browser again"), true, ui(Ui::OpenLoginUrl)))
+                .push(pill(tr("Copy login link"), false, ui(Ui::CopyLoginUrl)))
+                .push(pill(tr("Cancel"), false, ui(Ui::CancelLogin)));
         }
         AuthState::KeyringUnavailable { detail } => {
             col = col
                 .push(label(
-                    "Ferrotune needs your system keyring",
+                    tr("Ferrotune needs your system keyring"),
                     M.font_lg,
                     Color::WHITE,
                     FONT_BOLD,
                 ))
                 .push(para(
-                    "Your Spotify login is kept only in the keyring (Secret Service), never in a file. None is available right now.",
+                    tr("Your Spotify login is kept only in the keyring (Secret Service), never in a file. None is available right now."),
                 ))
                 .push(para(
-                    "KDE Plasma: open System Settings → KDE Wallet, enable the wallet subsystem, and make sure the wallet is open.",
+                    tr("KDE Plasma: open System Settings → KDE Wallet, enable the wallet subsystem, and make sure the wallet is open."),
                 ))
                 .push(para(
-                    "GNOME and others: install and start gnome-keyring (or another Secret Service provider) and unlock it.",
+                    tr("GNOME and others: install and start gnome-keyring (or another Secret Service provider) and unlock it."),
                 ))
                 .push(vspace(8.0))
-                .push(pill("Try again", true, ui(Ui::RetryKeyring)))
-                .push(secondary(format!("Details: {detail}"), M.font_sm));
+                .push(pill(tr("Try again"), true, ui(Ui::RetryKeyring)))
+                .push(secondary(trf(tr("Details: {detail}"), &[("detail", &detail)]), M.font_sm));
         }
         AuthState::SignedIn { .. } => {}
     }
@@ -131,7 +134,7 @@ pub fn view(app: &App) -> El<'_> {
     container(column![
         container(card).center(Length::Fill),
         container(secondary(
-            "Unofficial client, not affiliated with Spotify AB. Third-party clients may break Spotify's terms and put your account at risk.",
+            tr("Unofficial client, not affiliated with Spotify AB. Third-party clients may break Spotify's terms and put your account at risk."),
             M.font_xs + 1.0
         ))
         .center_x(Length::Fill)

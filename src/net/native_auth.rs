@@ -21,6 +21,7 @@
 //! client-token fallback, and identity queries (username, country, product)
 //! until those are also migrated to `spotify_protocol`.
 
+use crate::i18n::tr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -178,7 +179,7 @@ impl TokenSource for NativeAuth {
         Box::pin(async move {
             let session = self.current()?;
             if session.is_invalid() {
-                return Err(Error::Net("the Spotify session is reconnecting".into()));
+                return Err(Error::Net(tr("the Spotify session is reconnecting").into()));
             }
 
             // Get the stored credential and username from the librespot

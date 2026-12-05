@@ -71,8 +71,11 @@ fn main() -> iced::Result {
             _ => usage(),
         }
     }
-    let config = Config::load(mock);
+    let mut config = Config::load(mock);
     ferrotune::logging::init((!mock).then(|| config.log_path()).as_deref());
+    // Before the first view: the language comes from the settings.
+    ferrotune::i18n::set_lang(config.settings.language.resolve());
+    config.refresh_default_device_name();
     let ferro = theme::FerroTheme::new(config.theme);
     theme::set_current(ferro);
     // One instance (and one tray icon): a second launch asks the running one

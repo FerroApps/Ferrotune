@@ -20,6 +20,7 @@
 //! * **401** — one single-flight token refresh, then an error.
 //! * **5xx** — one retry after a short pause.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -515,7 +516,7 @@ impl InternalClient {
                     token = self.tokens.refresh_after(source, &token).await?;
                 }
                 StatusCode::UNAUTHORIZED => {
-                    return Err(Error::auth("Spotify refused the session token."));
+                    return Err(Error::auth(tr("Spotify refused the session token.")));
                 }
                 StatusCode::TOO_MANY_REQUESTS => {
                     let wait = rate_limit_wait(

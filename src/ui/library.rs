@@ -1,5 +1,6 @@
-//! Full-width "Your Library" grid.
+//! Full-width tr("Your Library") grid.
 
+use crate::i18n::{tr, trf};
 use iced::widget::{button, column, container, row};
 use iced::{Length, Padding};
 
@@ -14,9 +15,9 @@ pub fn view(app: &App) -> El<'_> {
     let f = app.library_filter;
     let mut chips = row![].spacing(8);
     for (name, kind) in [
-        ("Playlists", LibraryFilter::Playlists),
-        ("Albums", LibraryFilter::Albums),
-        ("Artists", LibraryFilter::Artists),
+        (tr("Playlists"), LibraryFilter::Playlists),
+        (tr("Albums"), LibraryFilter::Albums),
+        (tr("Artists"), LibraryFilter::Artists),
     ] {
         let active = f == kind;
         chips = chips.push(
@@ -42,7 +43,10 @@ pub fn view(app: &App) -> El<'_> {
             cards.push(super::widgets::playlist_card(
                 app,
                 p,
-                format!("Playlist • {}", app.owner_label(&p.owner)),
+                trf(
+                    tr("Playlist • {owner}"),
+                    &[("owner", &app.owner_label(&p.owner))],
+                ),
                 ui(Ui::Navigate(Route::Playlist(p.id.clone()))),
                 Some(app.playlist_target(p)),
             ));
@@ -68,7 +72,7 @@ pub fn view(app: &App) -> El<'_> {
                 app,
                 &a.images,
                 &a.name,
-                "Artist".into(),
+                tr("Artist").into(),
                 true,
                 Icon::User,
                 ui(Ui::Navigate(Route::Artist(a.id.clone()))),
@@ -77,7 +81,7 @@ pub fn view(app: &App) -> El<'_> {
         }
     }
     container(column![
-        bold("Your Library", M.font_xl),
+        bold(tr("Your Library"), M.font_xl),
         vspace(12.0),
         chips,
         vspace(16.0),

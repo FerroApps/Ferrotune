@@ -2,6 +2,7 @@
 //! API's protobuf/JSON (`net::types`), from the SQLite cache, or from
 //! `mock.rs`.
 
+use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,9 +75,9 @@ pub enum AlbumKind {
 impl AlbumKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Album => "Album",
-            Self::Single => "Single",
-            Self::Compilation => "Compilation",
+            Self::Album => tr("Album"),
+            Self::Single => tr("Single"),
+            Self::Compilation => tr("Compilation"),
         }
     }
 }

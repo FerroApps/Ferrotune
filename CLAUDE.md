@@ -43,6 +43,9 @@ ubuntu-22.04, and creates GitHub Release `v<Cargo version>` with `ferrotune-v<ve
 `ferrotune --install-desktop-entry` still writes the .desktop file + icon from `assets/desktop/`.
 
 ## Gotchas
+- UI strings are translated: wrap every user-visible English literal in `i18n::tr("…")` (`trf` for values),
+  and add the same literal to `src/i18n/es.rs` (a test fails otherwise). Never wrap logs, protocol
+  strings, ids or brands; no `tr` in `const`/`static` (translate at display time). See architecture §12.
 - iced: keep default features on (x11/wayland). `Subscription::map` closures
   must be non-capturing.
 - `tokio::time::sleep` must be created inside an `async` block for

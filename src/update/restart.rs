@@ -1,4 +1,4 @@
-//! "Restart now": run the new binary with the same arguments (plus
+//! tr("Restart now"): run the new binary with the same arguments (plus
 //! `--minimized` when the window is hidden), after the single-instance lock
 //! was released, then quit through the normal quit path.
 
