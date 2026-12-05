@@ -1395,7 +1395,7 @@ dependencies = [
 
 [[package]]
 name = "ferrotune"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "base64 0.22.1",
  "directories",
